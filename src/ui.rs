@@ -1,0 +1,1280 @@
+//! The window's layout and artwork. Colors come from assets/controls.css,
+//! extension/src/popup.css and site/style.css.
+
+use crate::App;
+use crate::corners::LARGEST;
+use crate::draw::{Align, Fill, Pen, Rect, Stop, rect};
+use crate::keys;
+use crate::motion::Part;
+use crate::pack::{KINDS, MINE};
+use crate::settings::{CHOICES, Flag, LEAST_TINT};
+use std::sync::OnceLock;
+use std::time::Instant;
+
+pub const WIDTH: f32 = 780.0;
+pub const HEIGHT: f32 = 558.0;
+/// The title bar, which is above the page's origin.
+pub const TOP: f32 = 32.0;
+
+struct Cap {
+    side: &'static [Stop],
+    front: &'static [Stop],
+    top: &'static [Stop],
+}
+
+pub struct Theme {
+    pub dark: bool,
+    pub paper: u32,
+    /// Raised areas: the controls, rows and cards.
+    panel: u32,
+    ink: u32,
+    secondary: u32,
+    pub line: u32,
+    well: u32,
+    box_edge: u32,
+    arrow: u32,
+    face: &'static [Stop],
+    edge: u32,
+    hover_edge: u32,
+    lip: u32,
+    rim: u32,
+    glint: u32,
+    case: &'static [Stop],
+    case_rim: u32,
+    wall: u32,
+    base: u32,
+    key_well: u32,
+    well_rim: u32,
+    key_hole: u32,
+    key_glint: u32,
+    home: u32,
+    key: Cap,
+    modifier: Cap,
+}
+
+const IVORY: &[Stop] = &[(0.0, 0xfffdf8ff), (1.0, 0xf5f0e6ff)];
+const CHARCOAL: &[Stop] = &[(0.0, 0x41403dff), (1.0, 0x343330ff)];
+const ORANGE: &[Stop] = &[(0.0, 0xf65915ff), (0.75, 0xff6d26ff), (1.0, 0xff813eff)];
+const ACCENT: u32 = 0xe65010ff;
+const BRIGHT: u32 = 0xff5916ff;
+const ON_ORANGE: u32 = 0x291707ff;
+
+macro_rules! cap {
+    ($hi:literal $face:literal $upper:literal $left:literal $right:literal $bottom:literal) => {
+        Cap {
+            side: &[(0.0, $left), (0.2, $hi), (0.7, $face), (1.0, $right)],
+            front: &[(0.0, $face), (0.57, $face), (0.86, $right), (1.0, $bottom)],
+            top: &[(0.0, $upper), (0.65, $face), (1.0, $hi)],
+        }
+    };
+    ($face:literal) => {
+        Cap {
+            side: &[(0.0, mix($face, BLACK, 12)), (0.2, mix($face, WHITE, 60)), (0.7, $face), (1.0, mix($face, BLACK, 50))],
+            front: &[(0.0, $face), (0.57, $face), (0.86, mix($face, BLACK, 50)), (1.0, mix($face, BLACK, 110))],
+            top: &[(0.0, mix($face, BLACK, 18)), (0.65, $face), (1.0, mix($face, WHITE, 20))],
+        }
+    };
+}
+
+const WHITE: u32 = 0xffffffff;
+const BLACK: u32 = 0x000000ff;
+
+/// Moves an opaque color toward another. 256 is all the way.
+const fn mix(from: u32, to: u32, amount: u32) -> u32 {
+    let (mut color, mut shift) = (0xff, 8);
+    while shift < 32 {
+        let (a, b) = (from >> shift & 0xff, to >> shift & 0xff);
+        color |= (a * (256 - amount) + b * amount) / 256 << shift;
+        shift += 8;
+    }
+    color
+}
+
+/// Works out a whole theme from a few colors. The base gives the lights and shades.
+macro_rules! tinted {
+    ($base:ident, paper $paper:literal, ink $ink:literal, secondary $secondary:literal, button $button:literal, key $key:literal, modifier $modifier:literal, case $case:literal) => {
+        Theme {
+            paper: $paper,
+            panel: mix($paper, WHITE, if $base.dark { 16 } else { 140 }),
+            ink: $ink,
+            secondary: $secondary,
+            line: mix($paper, $ink, 50),
+            box_edge: $ink & 0xffffff00 | 0x52,
+            arrow: $secondary,
+            face: &[(0.0, $button), (1.0, mix($button, $paper, 90))],
+            edge: mix($button, $ink, 44),
+            hover_edge: mix($button, $ink, 96),
+            lip: mix($button, BLACK, 60),
+            rim: mix($button, BLACK, 100),
+            case: &[(0.0, $case), (1.0, mix($case, BLACK, 50))],
+            case_rim: mix($case, WHITE, 110) & 0xffffff00 | 0xb0,
+            wall: mix($case, BLACK, 90),
+            base: mix($case, BLACK, 140),
+            key_well: mix($case, BLACK, 200),
+            well_rim: mix($case, WHITE, 90) & 0xffffff00 | 0xa0,
+            key_hole: mix($case, BLACK, 190),
+            home: mix($key, $ink, 130),
+            key: cap!($key),
+            modifier: cap!($modifier),
+            ..$base
+        }
+    };
+}
+
+/// The choices after `System`, in the order that settings count them.
+pub static THEMES: [(&str, Theme); 8] = [
+    ("Light", LIGHT),
+    ("Dark", DARK),
+    ("Dark Grey", tinted!(DARK, paper 0x2f2f31ff, ink 0xf4f3f1ff, secondary 0xc6c5c8ff, button 0x4a4a4eff, key 0x5d5d61ff, modifier 0x424246ff, case 0x7a7a80ff)),
+    ("Midnight", tinted!(DARK, paper 0x1f2736ff, ink 0xeaf0fbff, secondary 0xb4c0d6ff, button 0x3a4761ff, key 0x4a5a78ff, modifier 0x34415aff, case 0x6b7da0ff)),
+    ("Forest", tinted!(DARK, paper 0x202b25ff, ink 0xecf4e8ff, secondary 0xb5c7b6ff, button 0x3a4d42ff, key 0x4b6152ff, modifier 0x34463bff, case 0x6d8976ff)),
+    ("Mocha", tinted!(DARK, paper 0x2e2420ff, ink 0xfaeee3ff, secondary 0xd0bcaeff, button 0x503f37ff, key 0x69534aff, modifier 0x4b3a33ff, case 0x8c7264ff)),
+    ("Rose", tinted!(LIGHT, paper 0xfbeff0ff, ink 0x33202aff, secondary 0x765763ff, button 0xfffafaff, key 0xfbe3e6ff, modifier 0xe9bfc8ff, case 0xeabac4ff)),
+    ("Sky", tinted!(LIGHT, paper 0xedf3f8ff, ink 0x1b2733ff, secondary 0x52647aff, button 0xfbfdffff, key 0xf0f5faff, modifier 0xc3d2e1ff, case 0xb5c8daff)),
+];
+
+const LIGHT: Theme = Theme {
+    dark: false,
+    paper: 0xf7f2e8ff,
+    panel: 0xfcf9f3ff,
+    ink: 0x24221dff,
+    secondary: 0x665e52ff,
+    line: 0xd6cebeff,
+    well: 0x51401e0d,
+    box_edge: 0x24221d52,
+    arrow: 0x766e62ff,
+    face: IVORY,
+    edge: 0xd3cabbff,
+    hover_edge: 0xb6aa96ff,
+    lip: 0xd3cabbff,
+    rim: 0xc4b9a7ff,
+    glint: 0xffffffcc,
+    case: &[(0.0, 0xf2e3cbff), (1.0, 0xd4bb99ff)],
+    case_rim: 0xfff9e9b0,
+    wall: 0xb49c7eff,
+    base: 0x897053ff,
+    key_well: 0x372517ff,
+    well_rim: 0xfff4daa0,
+    key_hole: 0x392b1eff,
+    key_glint: 0xffffff66,
+    home: 0x917950ff,
+    key: cap!(0xfff6e4ff 0xf7e9ceff 0xecdbc0ff 0xead9b9ff 0xc5ae8bff 0x98734eff),
+    modifier: cap!(0xe7d7bcff 0xd5c4a7ff 0xcbb99aff 0xd5c3a4ff 0xab9476ff 0x847152ff),
+};
+
+/// The website's dark page.
+const DARK: Theme = Theme {
+    dark: true,
+    paper: 0x1c1b19ff,
+    panel: 0x262522ff,
+    ink: 0xf6efdfff,
+    secondary: 0xc5bcadff,
+    line: 0x423f39ff,
+    well: 0x00000033,
+    box_edge: 0xf6efdf52,
+    arrow: 0xc9c3b9ff,
+    face: CHARCOAL,
+    edge: 0x4a4843ff,
+    hover_edge: 0x7d7a72ff,
+    lip: 0x242320ff,
+    rim: 0x100f0eff,
+    glint: 0xffffff20,
+    case: &[(0.0, 0x56544fff), (1.0, 0x393733ff)],
+    case_rim: 0x8b888160,
+    wall: 0x34332eff,
+    base: 0x181714ff,
+    key_well: 0x100f0eff,
+    well_rim: 0x76726b80,
+    key_hole: 0x171614ff,
+    key_glint: 0xffffff33,
+    home: 0x88857dff,
+    key: cap!(0x666560ff 0x595954ff 0x4c4c48ff 0x51514cff 0x383733ff 0x22221fff),
+    modifier: cap!(0x494842ff 0x3e3d39ff 0x353430ff 0x3c3b36ff 0x262522ff 0x181715ff),
+};
+
+static ACCENT_CAP: Cap = cap!(0xff7a36ff 0xff5916ff 0xea460bff 0xfd6215ff 0xd13e00ff 0x9a2900ff);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Id {
+    Power,
+    Page,
+    Previous,
+    Next,
+    Voice,
+    Play,
+    Volume,
+    /// A keyboard on the page of sounds.
+    Row(usize),
+    /// A type of sound, `FAVORITES` or `ALL`.
+    Kind(usize),
+    /// The scroll bar beside the sounds. It is for the mouse only.
+    Scroll,
+    /// A part of the settings.
+    Tab(usize),
+    Flag(Flag),
+    Theme(u32),
+    /// Adds the last used app to the quiet list.
+    Quiet,
+    Unquiet(usize),
+    Key(u16),
+    /// Marks a keyboard as a favorite.
+    Star(usize),
+    /// Plays a sample of a keyboard without choosing it.
+    Listen(usize),
+    /// Adds the user's own sounds.
+    Import,
+    /// Moves one of the user's own sounds to the recycle bin.
+    Forget(usize),
+    Backdrop(u32),
+    Tint,
+    Corners,
+    /// Opens the Windows page that has the transparency switch.
+    Transparency,
+    /// Opens one of `LINKS`.
+    Link(usize),
+    Minimize,
+    Close,
+}
+
+impl Id {
+    /// Whether this scrolls with the page of sounds. The star is on the page of keys too.
+    pub fn in_row(self) -> bool {
+        matches!(self, Id::Row(_) | Id::Listen(_) | Id::Star(_) | Id::Import | Id::Forget(_))
+    }
+
+    /// A stable number for assistive technology. 0 is the window.
+    pub fn code(self) -> u64 {
+        let (kind, value) = match self {
+            Id::Power => (1, 0),
+            Id::Page => (2, 0),
+            Id::Previous => (3, 0),
+            Id::Next => (4, 0),
+            Id::Voice => (5, 0),
+            Id::Play => (6, 0),
+            Id::Volume => (7, 0),
+            Id::Row(i) => (8, i as u64),
+            Id::Flag(flag) => (9, flag as u64),
+            Id::Theme(i) => (10, i as u64),
+            Id::Quiet => (11, 0),
+            Id::Unquiet(i) => (12, i as u64),
+            Id::Key(scan) => (13, scan as u64),
+            Id::Kind(i) => (14, i as u64),
+            Id::Star(i) => (15, i as u64),
+            Id::Backdrop(i) => (16, i as u64),
+            Id::Tint => (17, 0),
+            Id::Transparency => (18, 0),
+            Id::Minimize => (19, 0),
+            Id::Close => (20, 0),
+            Id::Scroll => (21, 0),
+            Id::Tab(i) => (22, i as u64),
+            Id::Listen(i) => (23, i as u64),
+            Id::Import => (24, 0),
+            Id::Forget(i) => (25, i as u64),
+            Id::Link(i) => (26, i as u64),
+            Id::Corners => (27, 0),
+        };
+        kind << 32 | value
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Button,
+    Switch(bool),
+    Radio(bool),
+    /// The value, and the ends of its range.
+    Slider(u32, u32, u32),
+    List,
+    Row(bool),
+    Tab(bool),
+}
+
+pub struct Item {
+    pub id: Id,
+    pub area: Rect,
+    pub kind: Kind,
+    pub label: String,
+}
+
+const VOLUME: Rect = rect(484.0, 466.0, 142.0, 24.0);
+const VOICE: Rect = rect(136.0, 457.0, 226.0, 42.0);
+/// The mouse wheel works all around the slider.
+pub const VOLUME_ZONE: Rect = rect(424.0, 448.0, 254.0, 60.0);
+const TINT: Rect = rect(532.0, 446.0, 150.0, 24.0);
+const TINT_ZONE: Rect = rect(516.0, 430.0, 234.0, 56.0);
+const CORNERS: Rect = rect(532.0, 98.0, 150.0, 24.0);
+const CORNERS_ZONE: Rect = rect(516.0, 82.0, 234.0, 56.0);
+/// A small screen that shows how round the corners are.
+const SCREEN: Rect = rect(334.0, 178.0, 288.0, 162.0);
+/// The pages of sounds after all types.
+pub const FAVORITES: usize = KINDS.len();
+pub const ALL: usize = KINDS.len() + 1;
+const STAR: &str = "M8,1.5 L9.9,5.6 14.4,6.2 11.1,9.3 12,13.8 8,11.6 4,13.8 4.9,9.3 1.6,6.2 6.1,5.6 Z";
+/// The parts of the settings, each with its icon.
+pub const TABS: [(&str, &str); 6] = [
+    ("Sound", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+    ("Appearance", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
+    ("App", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
+    ("Quiet apps", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
+    ("Screen", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
+    ("About", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,9 V14 M10,6 V6.8"),
+];
+const APPEARANCE: usize = 1;
+const QUIET_APPS: usize = 3;
+const SCREENS: usize = 4;
+const ABOUT: usize = 5;
+/// The links on the About page, with their places: a button and a name.
+pub const LINKS: [(&str, &str, Rect); 2] = [
+    ("Source Code", "https://github.com/genway/khotkhot", rect(222.0, 158.0, 124.0, 34.0)),
+    ("GenWay", "https://github.com/GenWay", rect(318.0, 208.0, 53.0, 24.0)),
+];
+/// The first of `LINKS` that is a name.
+const NAMES: usize = 1;
+const HEART: &str = "M6,11 C2.5,8.3 0,6.2 0,3.5 C0,1.5 1.4,0.3 3,0.3 C4.3,0.3 5.4,1 6,2.2 C6.6,1 7.7,0.3 9,0.3 C10.6,0.3 12,1.5 12,3.5 C12,6.2 9.5,8.3 6,11 Z";
+const BACKDROPS: [&str; 4] = ["Solid", "Mica", "Mica Alt", "Acrylic"];
+const BOARD: (f32, f32) = (30.0, 93.0);
+/// The light under the board that glows while a key is down.
+pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 18.0);
+/// The part beside the tabs, on the pages of sounds and settings.
+pub const CONTENT: Rect = rect(206.0, 82.0, 544.0, 358.0);
+const TAB: Rect = rect(30.0, 82.0, 160.0, 34.0);
+/// Sounds are in two columns of rows.
+const ROW: Rect = rect(206.0, 82.0, 260.0, 42.0);
+const ROW_STEP: (f32, f32) = (270.0, 48.0);
+const FLAG_HEIGHT: f32 = 56.0;
+/// The quiet list has no scrolling, so it stops here.
+pub const QUIET_LIMIT: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    Keys,
+    Sounds,
+    Settings,
+}
+
+/// The value of a slider under a mouse position.
+pub fn slider_at(id: Id, x: f32) -> u32 {
+    let (area, least, most) = match id {
+        Id::Tint => (TINT, LEAST_TINT as f32, 100.0),
+        Id::Corners => (CORNERS, 0.0, LARGEST as f32),
+        _ => (VOLUME, 0.0, 200.0),
+    };
+    (least + (x - area.x - 9.0) / (area.w - 18.0) * (most - least)).round().clamp(least, most) as u32
+}
+
+struct BoardKey {
+    name: &'static str,
+    scan: u16,
+    area: Rect,
+}
+
+fn board_keys() -> &'static [BoardKey] {
+    static KEYS: OnceLock<Vec<BoardKey>> = OnceLock::new();
+    // The keys fill every row, without gaps.
+    const ROWS: [&str; 6] = [
+        "esc f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12",
+        "` 1 2 3 4 5 6 7 8 9 0 - = backspace:2.5",
+        "tab:1.5 q w e r t y u i o p [ ] \\:2",
+        "capsLock:1.75 a s d f g h j k l ; ' enter:2.75",
+        "shiftLeft:2.25 z x c v b n m , . / shiftRight:1.25 arrUp:2",
+        "ctrlLeft:1.25 command:1.25 optionLeft:1.25 space:5.75 optionRight fn ctrlRight arrLeft arrDown arrRight",
+    ];
+    KEYS.get_or_init(|| {
+        let mut list = Vec::new();
+        for (r, row) in ROWS.iter().enumerate() {
+            // Rows widen toward the front, like the website's tilted board.
+            let mut x = 21.0 + (5 - r) as f32 * 1.6;
+            let sizes = row.split(' ').map(|entry| entry.split_once(':').map_or((entry, 1.0), |(name, units)| (name, units.parse().unwrap())));
+            let unit = (722.0 - 2.0 * x) / sizes.clone().map(|(_, units)| units).sum::<f32>();
+            for (name, units) in sizes {
+                let area = rect(BOARD.0 + x, BOARD.1 + 18.0 + r as f32 * 42.0, unit * units - 2.0, 40.0);
+                list.push(BoardKey { name, scan: keys::scan(name), area });
+                x += unit * units;
+            }
+        }
+        list
+    })
+}
+
+pub fn key_area(scan: u16) -> Option<Rect> {
+    board_keys().iter().find(|key| key.scan == scan).map(|key| key.area)
+}
+
+/// What to redraw for a key. It leaves out most of the margin that `redraw` adds, and so the keys around it.
+pub fn key_change(area: Rect) -> Rect {
+    area.inset(6.0, 6.0, 6.0, 6.0)
+}
+
+/// `chrome.exe` becomes `Chrome`.
+pub fn app_label(file: &str) -> String {
+    let name = file.strip_suffix(".exe").unwrap_or(file);
+    let mut letters = name.chars();
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// Six switches fill a page.
+fn flag_area(i: usize) -> Rect {
+    rect(CONTENT.x, CONTENT.y + FLAG_HEIGHT * (i % 6) as f32, CONTENT.w, FLAG_HEIGHT)
+}
+
+fn tab_area(i: usize) -> Rect {
+    rect(TAB.x, TAB.y + (TAB.h + 2.0) * i as f32, TAB.w, TAB.h)
+}
+
+/// The types of sound are closer together, because there are more of them.
+fn kind_area(n: usize) -> Rect {
+    rect(TAB.x, TAB.y + 27.6 * n as f32, TAB.w, 27.0)
+}
+
+impl App {
+    /// Everything that can be clicked, focused or read aloud, in tab order. Later items are on top.
+    pub fn items(&self) -> Vec<Item> {
+        self.items_of(self.view)
+    }
+
+    fn items_of(&self, view: View) -> Vec<Item> {
+        let item = |id, area, kind, label: &str| Item { id, area, kind, label: label.into() };
+        let page = if view == View::Settings { "Back to the keyboard" } else { "Settings" };
+        let mut items = vec![
+            item(Id::Minimize, rect(WIDTH - 92.0, -TOP, 46.0, TOP), Kind::Button, "Minimize"),
+            item(Id::Close, rect(WIDTH - 46.0, -TOP, 46.0, TOP), Kind::Button, "Close"),
+            item(Id::Page, rect(626.0, 17.0, 38.0, 38.0), Kind::Button, page),
+            item(Id::Power, rect(674.0, 18.0, 76.0, 36.0), Kind::Switch(!self.settings.paused), "Typing sounds"),
+        ];
+        if view == View::Settings {
+            items.extend(TABS.iter().enumerate().map(|(i, (name, _))| item(Id::Tab(i), tab_area(i), Kind::Tab(i == self.tab), name)));
+            let flags = match self.tab {
+                0 => 0..6,
+                APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
+                _ => 6..CHOICES.len(),
+            };
+            for i in flags {
+                let choice = &CHOICES[i];
+                items.push(item(Id::Flag(choice.flag), flag_area(i), Kind::Switch(self.settings.get(choice.flag)), choice.title));
+            }
+            if self.tab == APPEARANCE {
+                for (i, name) in ["System"].into_iter().chain(THEMES.iter().map(|(name, _)| *name)).enumerate() {
+                    let area = rect(CONTENT.x + 111.2 * (i % 5) as f32, 112.0 + 94.0 * (i / 5) as f32, 99.2, 82.0);
+                    items.push(item(Id::Theme(i as u32), area, Kind::Radio(self.settings.theme == i as u32), &format!("{name} theme")));
+                }
+                for (i, name) in BACKDROPS.iter().enumerate() {
+                    let area = rect(CONTENT.x + 139.0 * i as f32, 334.0, 127.0, 84.0);
+                    items.push(item(Id::Backdrop(i as u32), area, Kind::Radio(self.settings.backdrop == i as u32), &format!("{name} background")));
+                }
+                if self.glass {
+                    items.push(item(Id::Tint, TINT, Kind::Slider(self.settings.tint, LEAST_TINT, 100), "Tint"));
+                } else if self.settings.backdrop > 0 && !self.transparency {
+                    items.push(item(Id::Transparency, rect(508.0, 440.0, 226.0, 36.0), Kind::Button, "Open Windows color settings"));
+                }
+            }
+            if self.tab == SCREENS {
+                items.push(item(Id::Corners, CORNERS, Kind::Slider(self.settings.corners, 0, LARGEST), "Rounded screen corners"));
+            }
+            if self.tab == ABOUT {
+                items.extend(LINKS.iter().enumerate().map(|(i, (name, _, area))| item(Id::Link(i), *area, Kind::Button, name)));
+            }
+            if self.tab == QUIET_APPS {
+                if let Some(app) = self.quiet_candidate() {
+                    let label = format!("Stay quiet in {}", app_label(app));
+                    items.push(item(Id::Quiet, rect(514.0, 96.0, 220.0, 36.0), Kind::Button, &label));
+                }
+                for (i, app) in self.settings.quiet.iter().enumerate() {
+                    let area = rect(CONTENT.x, 158.0 + 44.0 * i as f32, CONTENT.w, 38.0);
+                    items.push(item(Id::Unquiet(i), area, Kind::Button, &format!("Play in {} again", app_label(app))));
+                }
+            }
+            return items;
+        }
+        let star = |i: usize, area| {
+            let voice = &self.voices[i];
+            item(Id::Star(i), area, Kind::Switch(self.is_favorite(i)), &format!("Favorite {}", voice.name))
+        };
+        if view == View::Sounds {
+            for (n, kind) in [ALL, FAVORITES].into_iter().chain(0..KINDS.len()).enumerate() {
+                let label = KINDS.get(kind).unwrap_or(if kind == ALL { &"All sounds" } else { &"Favorites" });
+                items.push(item(Id::Kind(kind), kind_area(n), Kind::Tab(kind == self.kind), label));
+            }
+            if self.kind == MINE {
+                items.push(item(Id::Import, rect(ROW.x, ROW.y - self.offset, ROW.w, ROW.h), Kind::Button, "Add your own sounds"));
+            }
+            for (n, i) in self.listed().into_iter().enumerate() {
+                let area = self.row_area(n);
+                items.push(item(Id::Row(i), area, Kind::Row(i == self.voice), &self.voices[i].name));
+                let listen = match self.voices[i].away {
+                    Some(_) => "Download and listen to",
+                    None if self.is_heard(i) => "Stop",
+                    None => "Listen to",
+                };
+                let label = format!("{listen} {}", self.voices[i].name);
+                items.push(item(Id::Listen(i), rect(area.x, area.y, area.h, area.h), Kind::Button, &label));
+                items.push(star(i, area.inset(area.w - 38.0, 0.0, 0.0, 0.0)));
+                if self.kind == MINE {
+                    let label = format!("Remove {}", self.voices[i].name);
+                    items.push(item(Id::Forget(i), area.inset(area.w - 66.0, 0.0, 38.0, 0.0), Kind::Button, &label));
+                }
+            }
+        }
+        items.push(item(Id::Previous, rect(40.0, 457.0, 42.0, 42.0), Kind::Button, "Previous keyboard"));
+        items.push(item(Id::Next, rect(86.0, 457.0, 42.0, 42.0), Kind::Button, "Next keyboard"));
+        items.push(item(Id::Voice, VOICE, Kind::List, "Keyboard"));
+        if view == View::Keys {
+            items.push(star(self.voice, rect(VOICE.x + VOICE.w - 58.0, VOICE.y + 6.0, 28.0, 28.0)));
+        }
+        let play = if self.is_heard(self.voice) { "Stop sample" } else { "Play sample" };
+        items.push(item(Id::Play, rect(370.0, 457.0, 42.0, 42.0), Kind::Button, play));
+        items.push(item(Id::Volume, VOLUME, Kind::Slider(self.settings.volume, 0, 200), "Volume"));
+        let stereo = Kind::Switch(self.settings.get(Flag::Stereo));
+        items.push(item(Id::Flag(Flag::Stereo), rect(680.0, 466.0, 60.0, 24.0), stereo, "Stereo"));
+        if view == View::Keys {
+            items.extend(board_keys().iter().map(|key| item(Id::Key(key.scan), key.area, Kind::Button, key.name)));
+        }
+        items
+    }
+
+    pub fn is_favorite(&self, voice: usize) -> bool {
+        self.settings.favorites.iter().any(|id| *id == self.voices[voice].id)
+    }
+
+    /// Whether a sample of this keyboard is playing.
+    pub fn is_heard(&self, voice: usize) -> bool {
+        self.preview.as_ref().is_some_and(|preview| preview.voice == voice)
+    }
+
+    fn is_in(&self, voice: usize, kind: usize) -> bool {
+        match kind {
+            ALL => true,
+            FAVORITES => self.is_favorite(voice),
+            kind => self.voices[voice].kind == kind,
+        }
+    }
+
+    /// The keyboards of the chosen type.
+    pub fn listed(&self) -> Vec<usize> {
+        (0..self.voices.len()).filter(|&i| self.is_in(i, self.kind)).collect()
+    }
+
+    /// Where the sounds are drawn once scrolling has settled.
+    pub fn row_area(&self, n: usize) -> Rect {
+        // The button that adds sounds is before the user's own.
+        let n = n + (self.kind == MINE) as usize;
+        let (x, y) = ((n % 2) as f32 * ROW_STEP.0, (n / 2) as f32 * ROW_STEP.1);
+        rect(ROW.x + x, ROW.y + y - self.offset, ROW.w, ROW.h)
+    }
+
+    /// The height of all rows of sounds.
+    pub fn rows_height(&self) -> f32 {
+        (self.listed().len() + (self.kind == MINE) as usize).div_ceil(2) as f32 * ROW_STEP.1 - (ROW_STEP.1 - ROW.h)
+    }
+
+    /// The scroll bar's thumb, when there is something to scroll.
+    pub fn thumb(&self, offset: f32) -> Option<Rect> {
+        let share = CONTENT.h / self.rows_height();
+        let bar = rect(CONTENT.x + CONTENT.w - 6.0, CONTENT.y + offset * share, 6.0, CONTENT.h * share);
+        (self.view == View::Sounds && (0.0..1.0).contains(&share)).then_some(bar)
+    }
+
+    /// The topmost item under the mouse.
+    pub fn item_at(&self, x: f32, y: f32) -> Option<Id> {
+        // The scroll bar is thin, so the space around it counts too.
+        if self.thumb(0.0).is_some() && CONTENT.inset(CONTENT.w - 14.0, 0.0, -6.0, 0.0).contains(x, y) {
+            return Some(Id::Scroll);
+        }
+        let shown = |id: Id| self.view != View::Sounds || !id.in_row() || CONTENT.contains(x, y);
+        self.items().into_iter().rfind(|item| item.area.contains(x, y) && shown(item.id)).map(|item| item.id)
+    }
+
+    /// The slider that the mouse wheel would move here.
+    pub fn slider_near(&self, x: f32, y: f32) -> Option<Id> {
+        match self.view {
+            View::Settings if self.tab == SCREENS => CORNERS_ZONE.contains(x, y).then_some(Id::Corners),
+            View::Settings => (self.glass && self.tab == APPEARANCE && TINT_ZONE.contains(x, y)).then_some(Id::Tint),
+            _ => VOLUME_ZONE.contains(x, y).then_some(Id::Volume),
+        }
+    }
+
+    /// Whether the window can be dragged from here.
+    pub fn is_grip(&self, x: f32, y: f32) -> bool {
+        y < 66.0 && self.item_at(x, y).is_none()
+    }
+
+    /// Where a part is on its way to `to`. While it moves, the next frame draws `area` again.
+    fn glide(&self, part: Part, id: Id, to: f32, ms: u64, area: Rect) -> f32 {
+        let (value, moving) = self.motion.borrow_mut().ease(part, id.code(), to, ms, area, Instant::now());
+        if moving {
+            let _ = self.frames.send(());
+        }
+        value
+    }
+
+    pub fn corner_radius(&self) -> f32 {
+        self.glide(Part::Corners, Id::Corners, self.settings.corners as f32, 300, SCREEN)
+    }
+
+    /// How far a control has moved toward a state, from 0 to 1.
+    fn ease(&self, part: Part, id: Id, on: bool, ms: u64, area: Rect) -> f32 {
+        self.glide(part, id, on as u32 as f32, ms, area)
+    }
+
+    pub fn draw(&self, pen: &Pen, area: Rect) {
+        let theme = self.theme;
+        let window = rect(0.0, -TOP, WIDTH, HEIGHT + TOP);
+        let tint = if self.glass { self.settings.tint * 255 / 100 } else { 0xff };
+        pen.fill(window, 0.0, Fill::Color(theme.paper & 0xffffff00 | tint));
+
+        let shown = self.glide(Part::Page, Id::Page, 1.0, 280, window);
+        // The title and the lower controls stay in place between the keyboard and the sounds.
+        let steady = self.view != View::Settings && self.from != View::Settings;
+        if shown < 1.0 {
+            let paper = (!self.glass).then_some(theme.paper);
+            let forward = if self.view == View::Keys { -1.0 } else { 1.0 };
+            let (x, y) = if steady { (0.0, 26.0 * forward) } else { (56.0 * forward, 0.0) };
+            // Both pages move together. The old one is mostly gone before the new one is clear, so their words never mix.
+            let (old, new) = ((1.0 - shown * 1.8).max(0.0), ((shown - 0.2) / 0.8).max(0.0));
+            for (view, is_old, strength, by) in [(self.from, true, old, -shown), (self.view, false, new, 1.0 - shown)] {
+                pen.picture((self.turn, is_old), paper, strength, (x * by, y * by), |pen| {
+                    self.draw_page(pen, view, window);
+                    if !steady {
+                        self.draw_shared(pen, view, window);
+                    }
+                });
+            }
+        } else {
+            pen.forget_pictures();
+            self.draw_page(pen, self.view, area);
+        }
+        if steady || shown >= 1.0 {
+            self.draw_shared(pen, self.view, area);
+        }
+
+        for y in [66.0, 68.0] {
+            pen.fill(rect(30.0, y, 720.0, 1.0), 0.0, Fill::Color(theme.ink & 0xffffff00 | 0xb0));
+        }
+        let items = self.items();
+        let frame = items.iter().filter(|item| matches!(item.id, Id::Minimize | Id::Close | Id::Page | Id::Power));
+        frame.filter(|item| near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
+        if let Some(focus) = self.focus.and_then(|id| items.iter().find(|item| item.id == id)) {
+            let row = self.view == View::Sounds && focus.id.in_row();
+            let (late, space) = if row { (self.late(), CONTENT.inset(-4.0, -4.0, -4.0, -4.0)) } else { (0.0, window) };
+            pen.clip(space, || pen.outline(focus.area.inset(-3.0, late - 3.0, -3.0, -3.0 - late), 10.0, ACCENT, 2.0));
+        }
+        // A quiet edge in the theme's own color. The corners follow Windows 11.
+        pen.outline(window, 8.0, theme.line, 1.0);
+    }
+
+    /// The title, and the controls below the keyboard and the sounds.
+    fn draw_shared(&self, pen: &Pen, view: View, area: Rect) {
+        let theme = self.theme;
+        let title = if view == View::Settings { include_str!("settings-title.txt") } else { include_str!("title.txt") };
+        pen.path(title, (30.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
+        if view == View::Settings {
+            return;
+        }
+        let deck = rect(30.0, 447.0, 720.0, 62.0);
+        pen.fill(deck.inset(0.0, 1.0, 0.0, -2.0), 12.0, Fill::Color(0x00000018));
+        self.card(pen, deck, 12.0);
+        pen.text("Volume", rect(432.0, 457.0, 48.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+        let percent = format!("{}%", self.settings.volume);
+        pen.text(&percent, rect(634.0, 457.0, 42.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+
+        let footer = |x, w, text: &str, align, value| pen.text(text, rect(x, 519.0, w, 20.0), 12.0, 400, align, value);
+        if let Some(notice) = &self.notice {
+            footer(30.0, 366.0, notice, Align::Left, theme.ink);
+        } else if let Some(app) = self.quiet_now() {
+            footer(30.0, 330.0, &format!("Staying quiet in {}.", app_label(app)), Align::Left, theme.secondary);
+        }
+        if self.settings.get(Flag::Shortcut) && self.shortcut_ready {
+            pen.outline(rect(540.0, 519.0, 72.0, 20.0), 5.0, theme.line, 1.0);
+            footer(400.0, 134.0, "Press", Align::Right, theme.secondary);
+            footer(540.0, 72.0, "Alt+Shift+K", Align::Center, theme.ink);
+            footer(612.0, 138.0, "to turn sounds on or off", Align::Right, theme.secondary);
+        }
+        for item in self.items_of(view).iter().filter(|item| item.area.y > deck.y && near(item.id, item.area, area)) {
+            if matches!(item.id, Id::Previous | Id::Next | Id::Voice | Id::Play | Id::Volume | Id::Flag(_)) || view == View::Keys {
+                self.draw_item(pen, theme, item);
+            }
+        }
+    }
+
+    fn draw_page(&self, pen: &Pen, view: View, area: Rect) {
+        let theme = self.theme;
+        let items = self.items_of(view);
+        let draw = |fits: fn(Id) -> bool| {
+            items.iter().filter(|item| fits(item.id) && near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
+        };
+        match view {
+            View::Keys => {
+                self.draw_main(pen, theme, area);
+                draw(|id| matches!(id, Id::Key(_)));
+            }
+            View::Sounds => {
+                draw(|id| matches!(id, Id::Kind(_)));
+                self.draw_sounds(pen, theme, &items, area);
+            }
+            View::Settings => {
+                draw(|id| matches!(id, Id::Tab(_)));
+                self.arriving(pen, |pen| {
+                    self.draw_settings(pen, theme);
+                    draw(|id| !matches!(id, Id::Tab(_) | Id::Minimize | Id::Close | Id::Page | Id::Power));
+                });
+            }
+        }
+    }
+
+    /// What a tab brought in rises into place.
+    fn arriving(&self, pen: &Pen, draw: impl FnOnce(&Pen)) {
+        let fresh = self.glide(Part::Fresh, Id::Page, 1.0, 200, CONTENT.inset(-4.0, -4.0, -4.0, -110.0));
+        pen.faded(fresh, || pen.shifted(0.0, 14.0 * (1.0 - fresh), || draw(pen)));
+    }
+
+    /// How far below their places the sounds still are while they scroll.
+    fn late(&self) -> f32 {
+        self.offset - self.glide(Part::Scroll, Id::Scroll, self.offset, 220, CONTENT)
+    }
+
+    /// A raised area. On glass it lets a little through.
+    fn card(&self, pen: &Pen, area: Rect, radius: f32) {
+        pen.fill(area, radius, Fill::Color(self.theme.panel & 0xffffff00 | if self.glass { 0xa0 } else { 0xff }));
+        pen.outline(area, radius, self.theme.line, 1.0);
+    }
+
+    fn draw_main(&self, pen: &Pen, theme: &Theme, area: Rect) {
+        const CASE: &str = "M35,0 L685,0 Q708,0 709.5,24 L719,268 Q720,294 696,294 L24,294 Q0,294 1,268 L10.5,24 Q12,0 35,0 Z";
+        const WELL: &str = "M37,12 L683,12 Q697,12 697.5,26 L704.5,262 Q705,276 691,276 L29,276 Q15,276 15.5,262 L22.5,26 Q23,12 37,12 Z";
+        let size = (720.0, 294.0);
+        let (x, y) = BOARD;
+        // The soft shadow is outside the keys, so a moving key skips it.
+        if area.h > 70.0 {
+            for step in 1..=12 {
+                pen.line(CASE, (x, y + 20.0), 1.0, 0x00000006, step as f32 * 3.0);
+            }
+        }
+        pen.path(CASE, (x, y + 15.0), size, Fill::Color(theme.base));
+        pen.path(CASE, (x, y + 13.0), size, Fill::Color(theme.wall));
+        pen.path(CASE, (x, y), size, Fill::Down(theme.case, 0.4));
+        pen.line(CASE, (x, y), 1.0, theme.case_rim, 1.0);
+        pen.path(WELL, (x, y), size, Fill::Color(theme.key_well));
+        pen.line(WELL, (x, y), 1.0, theme.well_rim, 1.0);
+        let lamp = (LAMP.x + 9.0, LAMP.y + 9.0);
+        let glow = 0x18 + (self.ease(Part::Lamp, Id::Power, !self.pressed.is_empty(), 160, LAMP) * 48.0) as u32;
+        for radius in [5.0, 7.0, 9.0] {
+            pen.dot(lamp, radius, 0xff943a00 | glow);
+        }
+        pen.dot(lamp, 3.5, 0xffad3bff);
+        pen.dot(lamp, 1.8, 0xfff8d4ff);
+
+        let hint = "Type anywhere to hear it, or tap a key.";
+        pen.text(hint, rect(30.0, 418.0, 720.0, 20.0), 13.0, 400, Align::Center, theme.secondary);
+    }
+
+    fn draw_sounds(&self, pen: &Pen, theme: &Theme, items: &[Item], area: Rect) {
+        let late = self.late();
+        pen.clip(CONTENT, || {
+            self.arriving(pen, |pen| {
+                pen.shifted(0.0, late, || {
+                    for item in items.iter().filter(|item| item.id.in_row()) {
+                        let place = item.area.inset(0.0, late, 0.0, -late);
+                        if place.touches(&CONTENT) && near(item.id, place, area) {
+                            self.draw_item(pen, theme, item);
+                        }
+                    }
+                });
+                if items.iter().all(|item| !matches!(item.id, Id::Row(_))) {
+                    let text = match self.kind {
+                        MINE => "Use any sound file, or a sound pack made for Mechvibes.",
+                        _ => "Click the star beside a sound to keep it here.",
+                    };
+                    pen.text(text, CONTENT, 13.0, 400, Align::Center, theme.secondary);
+                }
+            });
+            if let Some(thumb) = self.thumb(self.offset - late) {
+                pen.fill(rect(thumb.x, CONTENT.y, thumb.w, CONTENT.h), 3.0, Fill::Color(theme.line & 0xffffff00 | 0x60));
+                pen.fill(thumb, 3.0, Fill::Color(if self.active == Some(Id::Scroll) { theme.secondary } else { theme.hover_edge }));
+            }
+        });
+    }
+
+    fn draw_settings(&self, pen: &Pen, theme: &Theme) {
+        let titled = |area: Rect, width: f32, title: &str, detail: &str| {
+            self.card(pen, area, 10.0);
+            let text = rect(area.x + 16.0, area.y + area.h / 2.0 - 19.0, width, 19.0);
+            pen.text(title, text, 13.5, 600, Align::Left, theme.ink);
+            pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
+        };
+        match self.tab {
+            APPEARANCE => {
+                for (y, text) in [(82.0, "Theme"), (304.0, "Background")] {
+                    pen.text(text, rect(CONTENT.x, y, 200.0, 22.0), 14.0, 700, Align::Left, theme.ink);
+                }
+                let row = rect(CONTENT.x, 430.0, CONTENT.w, 56.0);
+                if self.glass {
+                    titled(row, 300.0, "Tint", "How much of the theme's color covers it");
+                    let percent = format!("{}%", self.settings.tint);
+                    pen.text(&percent, rect(690.0, TINT.y, 44.0, TINT.h), 13.0, 400, Align::Right, theme.secondary);
+                } else if self.settings.backdrop > 0 && !self.transparency {
+                    titled(row, 280.0, "Transparency is off in Windows", "Every background looks solid until you turn it on");
+                } else if self.settings.backdrop > 0 {
+                    titled(row, 500.0, "This needs Windows 11 22H2", "The background stays solid on this version");
+                }
+            }
+            QUIET_APPS => {
+                let detail = match self.settings.quiet.len() {
+                    QUIET_LIMIT => "The list is full. Click an app to remove it.",
+                    _ => "KhotKhot is silent while one of these is in front",
+                };
+                titled(rect(CONTENT.x, CONTENT.y, CONTENT.w, 64.0), 290.0, "Quiet apps", detail);
+                if self.settings.quiet.is_empty() {
+                    let text = "No quiet apps yet. Use an app, then come back here to add it.";
+                    pen.text(text, rect(CONTENT.x, 160.0, CONTENT.w, 60.0), 13.0, 400, Align::Center, theme.secondary);
+                }
+            }
+            SCREENS => {
+                titled(rect(CONTENT.x, CONTENT.y, CONTENT.w, 56.0), 300.0, "Rounded screen corners", "A softer edge around everything on your screens");
+                let size = if self.settings.corners == 0 { "Off".into() } else { format!("{} px", self.settings.corners) };
+                pen.text(&size, rect(690.0, CORNERS.y, 44.0, CORNERS.h), 13.0, 400, Align::Right, theme.secondary);
+                self.card(pen, rect(CONTENT.x, 146.0, CONTENT.w, 226.0), 12.0);
+                pen.fill(SCREEN.inset(-7.0, -7.0, -7.0, -7.0), 8.0, Fill::Color(0x000000ff));
+                // Larger than on a real screen, where the difference would be too small to see.
+                pen.fill(SCREEN, self.corner_radius(), Fill::Down(theme.case, 0.0));
+                let window = rect(SCREEN.x + 74.0, SCREEN.y + 30.0, 140.0, 86.0);
+                pen.fill(window, 6.0, Fill::Color(theme.paper));
+                pen.fill(rect(window.x + 12.0, window.y + 14.0, 60.0, 5.0), 2.5, Fill::Color(theme.ink));
+                for y in [30.0, 42.0, 54.0] {
+                    pen.fill(rect(window.x + 12.0, window.y + y, 116.0 - y / 2.0, 4.0), 2.0, Fill::Color(theme.line));
+                }
+            }
+            ABOUT => {
+                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, 164.0), 12.0);
+                draw_logo(pen, (222.0, 97.0), 46.0);
+                let line = |x, y, text, size, weight, ink| pen.text(text, rect(x, y, 440.0, 24.0), size, weight, Align::Left, ink);
+                line(284.0, 97.0, concat!("KhotKhot ", env!("CARGO_PKG_VERSION")), 15.0, 700, theme.ink);
+                line(284.0, 119.0, "Keyboard sounds for every Windows program, built with Rust", 13.0, 400, theme.secondary);
+                pen.path(HEART, (222.0, 215.0), (12.0, 11.0), Fill::Color(BRIGHT));
+                line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
+            }
+            _ => {
+                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, FLAG_HEIGHT * 6.0), 12.0);
+                for i in 1..6 {
+                    pen.fill(rect(CONTENT.x + 16.0, flag_area(i).y, CONTENT.w - 32.0, 1.0), 0.0, Fill::Color(theme.line));
+                }
+            }
+        }
+    }
+
+    fn draw_item(&self, pen: &Pen, theme: &Theme, item: &Item) {
+        let area = item.area;
+        let down = self.active == Some(item.id) && self.hover == Some(item.id);
+        let changing = if matches!(item.id, Id::Key(_)) { key_change(area) } else { area };
+        let hover = self.ease(Part::Hover, item.id, self.hover == Some(item.id), 120, changing);
+        let edge = mix(theme.edge, theme.hover_edge, (hover * 256.0) as u32);
+        let toggle = |on| self.ease(Part::Travel, item.id, on, 170, area);
+        let button = |area: Rect| -> Rect {
+            let face = area.inset(0.0, down as u32 as f32, 0.0, if down { 1.0 } else { 2.0 });
+            pen.fill(area.inset(0.0, 2.0, 0.0, 0.0), 7.0, Fill::Color(theme.rim));
+            pen.fill(area.inset(0.0, 1.0, 0.0, 1.0), 7.0, Fill::Color(theme.lip));
+            pen.fill(face, 7.0, Fill::Down(theme.face, 0.0));
+            pen.fill(face, 7.0, Fill::Color(0xffffff00 | (hover * 20.0) as u32));
+            pen.outline(face, 7.0, edge, 1.0);
+            pen.glint(face.inset(1.0, 1.0, 1.0, 1.0), 6.0, theme.glint);
+            face
+        };
+        match (item.id, item.kind) {
+            (Id::Minimize | Id::Close, _) => {
+                let strength = (hover * 255.0) as u32;
+                let back = if item.id == Id::Close { 0xc42b1c00 } else { theme.line & 0xffffff00 };
+                pen.fill(area, 0.0, Fill::Color(back | strength));
+                let ink = if self.in_front { theme.ink } else { theme.secondary };
+                let ink = if item.id == Id::Close { mix(ink, WHITE, strength) } else { ink };
+                let icon = if item.id == Id::Close { "M0,0 L10,10 M10,0 L0,10" } else { "M0,5 L10,5" };
+                pen.line(icon, (area.x + 18.0, area.y + 11.0), 1.0, ink, 1.1);
+            }
+            (Id::Star(_), Kind::Switch(on)) => {
+                let ink = mix(theme.secondary, theme.ink, (hover * 256.0) as u32);
+                let at = (area.x + area.w / 2.0 - 8.0, area.y + area.h / 2.0 - 8.0);
+                if on {
+                    pen.path(STAR, at, (16.0, 16.0), Fill::Color(BRIGHT));
+                } else {
+                    pen.line(STAR, at, 1.0, ink, 1.2);
+                }
+            }
+            (Id::Power, Kind::Switch(on)) => draw_switch(pen, theme, area, toggle(on), true),
+            (Id::Flag(Flag::Stereo), Kind::Switch(on)) if area.h < FLAG_HEIGHT => {
+                let mark = rect(area.x, area.y + 4.0, 16.0, 16.0);
+                if on {
+                    pen.fill(mark, 4.0, Fill::Color(BRIGHT));
+                    pen.line("M3,8.2 L6.3,11.5 13,4.9", (mark.x, mark.y), 1.0, 0xfffdf8ff, 1.7);
+                } else {
+                    pen.fill(mark, 4.0, Fill::Color(theme.well));
+                    pen.outline(mark, 4.0, theme.box_edge, 1.0);
+                }
+                pen.text("Stereo", area.inset(22.0, 0.0, -4.0, 0.0), 13.0, 400, Align::Left, theme.secondary);
+            }
+            (Id::Flag(flag), Kind::Switch(on)) => {
+                pen.fill(area.inset(6.0, 5.0, 6.0, 4.0), 8.0, Fill::Color(theme.line & 0xffffff00 | (hover * 80.0) as u32));
+                let text = rect(area.x + 16.0, area.y + 9.0, area.w - 90.0, 19.0);
+                let taken = flag == Flag::Shortcut && on && !self.shortcut_ready;
+                let detail = if taken { "Another app already uses this shortcut" } else { CHOICES[flag as usize].detail };
+                pen.text(&item.label, text, 13.5, 600, Align::Left, theme.ink);
+                pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
+                draw_switch(pen, theme, rect(area.x + area.w - 60.0, area.y + 16.0, 44.0, 24.0), toggle(on), false);
+            }
+            (Id::Kind(_) | Id::Tab(_), Kind::Tab(on)) => {
+                let lit = toggle(on);
+                let strength = lit * 200.0 + hover * (1.0 - lit) * 90.0;
+                pen.fill(area, 8.0, Fill::Color(theme.line & 0xffffff00 | strength as u32));
+                pen.fill(rect(area.x, area.y + area.h / 2.0 - 8.0 * lit, 3.0, 16.0 * lit), 1.5, Fill::Color(BRIGHT));
+                let ink = mix(theme.secondary, theme.ink, (lit.max(hover) * 256.0) as u32);
+                let mut left = 14.0;
+                match item.id {
+                    Id::Tab(i) => {
+                        pen.line(TABS[i].1, (area.x + 12.0, area.y + area.h / 2.0 - 9.0), 0.9, ink, 1.4);
+                        left = 40.0;
+                    }
+                    Id::Kind(kind) => {
+                        let count = (0..self.voices.len()).filter(|&i| self.is_in(i, kind)).count().to_string();
+                        pen.text(&count, area.inset(0.0, 0.0, 12.0, 1.0), 12.0, 400, Align::Right, ink);
+                    }
+                    _ => {}
+                }
+                pen.text(&item.label, area.inset(left, 0.0, 34.0, 1.0), 13.0, if on { 600 } else { 400 }, Align::Left, ink);
+            }
+            (Id::Import, _) => {
+                pen.fill(area, 9.0, Fill::Color(theme.line & 0xffffff00 | (hover * 120.0) as u32));
+                pen.outline(area, 9.0, edge, 1.0);
+                pen.line("M5,0 V10 M0,5 H10", (area.x + 18.0, area.y + area.h / 2.0 - 5.0), 1.0, theme.ink, 1.6);
+                pen.text(&item.label, area.inset(44.0, 0.0, 10.0, 1.0), 13.0, 600, Align::Left, theme.ink);
+            }
+            (Id::Forget(_), _) => {
+                let ink = mix(theme.secondary, theme.ink, (hover * 256.0) as u32);
+                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w / 2.0 - 4.0, area.y + area.h / 2.0 - 4.0), 1.0, ink, 1.4);
+            }
+            (Id::Listen(i), _) => {
+                let heard = self.is_heard(i);
+                let lit = if heard { 256 } else { (hover * 256.0) as u32 };
+                let (x, y) = (area.x + 23.0, area.y + area.h / 2.0);
+                pen.dot((x, y), 12.0 + hover - down as u32 as f32 * 2.0, mix(theme.line, BRIGHT, lit));
+                let ink = mix(theme.ink, ON_ORANGE, lit);
+                if self.voices[i].away.is_some() {
+                    pen.line("M5,0 V7 M1.5,4 L5,7.5 8.5,4 M1,10.5 H9", (x - 5.0, y - 5.5), 1.0, ink, 1.5);
+                } else if heard {
+                    pen.fill(rect(x - 4.0, y - 4.0, 8.0, 8.0), 1.0, Fill::Color(ink));
+                } else {
+                    pen.path("M0,0 L8,4.5 0,9 Z", (x - 3.0, y - 4.5), (8.0, 9.0), Fill::Color(ink));
+                }
+            }
+            (Id::Row(i), Kind::Row(chosen)) => {
+                // The user's own sounds have one more button.
+                let buttons = if self.kind == MINE { 66.0 } else { 38.0 };
+                if chosen {
+                    pen.fill(area, 9.0, Fill::Color(chosen_row(theme)));
+                    pen.outline(area, 9.0, BRIGHT, 1.5);
+                    pen.line("M3,8.2 L6.3,11.5 13,4.9", (area.x + area.w - buttons - 16.0, area.y + area.h / 2.0 - 8.0), 1.0, BRIGHT, 1.8);
+                } else {
+                    self.card(pen, area, 9.0);
+                    pen.outline(area, 9.0, theme.hover_edge & 0xffffff00 | (hover * 255.0) as u32, 1.0);
+                }
+                let name = area.inset(44.0, 0.0, buttons + if chosen { 20.0 } else { 2.0 }, 1.0);
+                let voice = &self.voices[i];
+                // Types are mixed on some pages, so each row names its own there.
+                let kind = (self.kind >= FAVORITES).then(|| KINDS[voice.kind].to_owned());
+                let coming = self.fetching.is_some_and(|(fetched, _)| fetched == i);
+                let size = voice.away.map(|size| if coming { "Downloading…".into() } else { format!("{} KB to download", size.div_ceil(1024)) });
+                let detail: Vec<String> = kind.into_iter().chain(size).collect();
+                if !detail.is_empty() {
+                    pen.text(&item.label, name.inset(0.0, 4.0, 0.0, 18.0), 13.0, 600, Align::Left, theme.ink);
+                    pen.text(&detail.join(" · "), name.inset(0.0, 21.0, 0.0, 4.0), 11.0, 400, Align::Left, theme.secondary);
+                } else {
+                    pen.text(&item.label, name, 13.0, 600, Align::Left, theme.ink);
+                }
+            }
+            (Id::Theme(_) | Id::Backdrop(_), Kind::Radio(on)) => {
+                let face = area.inset(0.0, 0.0, 0.0, 24.0);
+                let name = match item.id {
+                    Id::Theme(0) => {
+                        // System is half light and half dark.
+                        draw_preview(pen, &LIGHT, face);
+                        pen.clip(rect(area.x + area.w / 2.0, area.y, area.w / 2.0, area.h), || draw_preview(pen, &DARK, face));
+                        "System"
+                    }
+                    Id::Theme(i) => {
+                        let (name, look) = &THEMES[i as usize - 1];
+                        draw_preview(pen, look, face);
+                        name
+                    }
+                    Id::Backdrop(i) => {
+                        // How much of the desktop's picture each material lets through.
+                        const DESKTOP: &[Stop] = &[(0.0, 0x3a78d8ff), (0.5, 0x8d5fd3ff), (1.0, 0xf0894dff)];
+                        pen.fill(face, 8.0, Fill::Down(DESKTOP, 1.0));
+                        let page = face.inset(15.0, 10.0, 15.0, 0.0);
+                        let paper = [theme.paper, mix(theme.paper, 0x8d5fd3ff, 40), mix(theme.paper, 0x8d5fd3ff, 95), theme.paper & 0xffffff99][i as usize];
+                        pen.clip(face, || {
+                            pen.fill(page.inset(0.0, 0.0, 0.0, -8.0), 6.0, Fill::Color(paper));
+                            pen.fill(rect(page.x + 10.0, page.y + 11.0, 34.0, 4.0), 2.0, Fill::Color(theme.ink));
+                            pen.fill(rect(page.x + 10.0, page.y + 21.0, 62.0, 3.0), 1.5, Fill::Color(theme.secondary));
+                            pen.fill(rect(page.x + 10.0, page.y + 29.0, 50.0, 3.0), 1.5, Fill::Color(theme.secondary));
+                            pen.fill(rect(page.x + page.w - 22.0, page.y + 10.0, 12.0, 6.0), 3.0, Fill::Color(BRIGHT));
+                        });
+                        BACKDROPS[i as usize]
+                    }
+                    _ => return,
+                };
+                pen.outline(face, 8.0, mix(theme.edge, theme.ink, (hover * 180.0) as u32), 1.0);
+                let lit = toggle(on);
+                pen.outline(face.inset(-4.0, -4.0, -4.0, -4.0), 11.0, BRIGHT & 0xffffff00 | (lit * 255.0) as u32, 2.0);
+                let ink = mix(theme.secondary, theme.ink, (lit.max(hover) * 256.0) as u32);
+                pen.text(name, rect(area.x, area.y + area.h - 19.0, area.w, 19.0), 12.0, if on { 600 } else { 400 }, Align::Center, ink);
+            }
+            (_, Kind::Slider(value, least, most)) => {
+                let track = rect(area.x, area.y + 9.0, area.w, 6.0);
+                let x = area.x + 9.0 + (area.w - 18.0) * (value - least) as f32 / (most - least) as f32;
+                pen.fill(track, 3.0, Fill::Color(theme.line));
+                pen.fill(rect(track.x, track.y, x - track.x, 6.0), 3.0, Fill::Across(&[(0.0, ACCENT), (1.0, 0xff813eff)]));
+                let size = 9.0 + hover * 1.5;
+                let thumb = rect(x - size, area.y + 12.0 - size, size * 2.0, size * 2.0);
+                pen.fill(thumb, 6.0, Fill::Down(IVORY, 0.0));
+                pen.outline(thumb, 6.0, 0xc4b9a7ff, 1.0);
+            }
+            (Id::Voice, _) => {
+                let face = button(area);
+                let voice = &self.voices[self.voice];
+                pen.text(&voice.name, face.inset(12.0, 4.0, 58.0, 18.0), 13.0, 600, Align::Left, theme.ink);
+                pen.text(KINDS[voice.kind], face.inset(12.0, 20.0, 34.0, 5.0), 11.0, 400, Align::Left, theme.secondary);
+                let arrow = if self.view == View::Sounds { "M0,5 L5,0 10,5" } else { "M0,0 L5,5 10,0" };
+                pen.line(arrow, (face.x + face.w - 24.0, face.y + 17.0), 1.0, theme.arrow, 1.6);
+            }
+            (Id::Play, _) => {
+                let playing = self.is_heard(self.voice);
+                let face = area.inset(0.0, (down || playing) as u32 as f32, 0.0, if down || playing { 1.0 } else { 2.0 });
+                pen.fill(area.inset(0.0, 2.0, 0.0, 0.0), 7.0, Fill::Color(0xac3908ff));
+                pen.fill(face, 7.0, Fill::Down(ORANGE, 0.0));
+                pen.outline(face, 7.0, 0xd5551dff, 1.0);
+                pen.glint(face.inset(1.0, 1.0, 1.0, 1.0), 6.0, 0xffffff55);
+                let (x, y) = (face.x + 16.0, face.y + 14.0);
+                if playing {
+                    pen.fill(rect(x, y, 10.0, 10.0), 0.0, Fill::Color(ON_ORANGE));
+                } else {
+                    pen.path("M1,0 L11,6 1,12 Z", (x, y), (11.0, 12.0), Fill::Color(ON_ORANGE));
+                }
+            }
+            (Id::Previous | Id::Next | Id::Page, _) => {
+                let face = button(area);
+                let icon = match item.id {
+                    Id::Previous => "M12.5,5 L7.5,10 12.5,15",
+                    Id::Next => "M7.5,5 L12.5,10 7.5,15",
+                    _ if self.view == View::Settings => "M17 10H3m6-6-6 6 6 6",
+                    _ => "M2,6H9M15,6H18M12,3V9M2,14H5M11,14H18M8,11V17",
+                };
+                let at = (face.x + face.w / 2.0 - 10.0, face.y + face.h / 2.0 - 10.0);
+                pen.line(icon, at, 1.0, theme.ink, 1.7);
+            }
+            (Id::Quiet | Id::Transparency, _) => {
+                let face = button(area);
+                pen.text(&item.label, face.inset(10.0, 0.0, 10.0, 1.0), 13.0, 500, Align::Center, theme.ink);
+            }
+            (Id::Link(i), _) if i >= NAMES => {
+                let ink = accent_ink(theme);
+                pen.text(&item.label, area, 13.0, 600, Align::Left, ink);
+                pen.fill(rect(area.x, area.y + 20.0, area.w - 3.0, 1.0), 0.0, Fill::Color(ink & 0xffffff00 | (hover * 255.0) as u32));
+            }
+            (Id::Link(_), _) => {
+                pen.fill(area, 17.0, Fill::Color(mix(theme.panel, theme.line, 150 + (hover * 106.0) as u32)));
+                let at = (area.x + 14.0, area.y + 9.5);
+                pen.line("M6,2 H3 Q1,2 1,4 V12 Q1,14 3,14 H11 Q13,14 13,12 V9 M9,1 H14 V6 M14,1 L7,8", at, 1.0, theme.ink, 1.4);
+                pen.text(&item.label, area.inset(36.0, 0.0, 0.0, 1.0), 13.0, 600, Align::Left, theme.ink);
+            }
+            (Id::Unquiet(i), _) => {
+                let ink = mix(theme.secondary, theme.ink, (hover * 256.0) as u32);
+                self.card(pen, area, 9.0);
+                pen.outline(area, 9.0, theme.hover_edge & 0xffffff00 | (hover * 255.0) as u32, 1.0);
+                pen.text(&app_label(&self.settings.quiet[i]), area.inset(16.0, 0.0, 110.0, 1.0), 13.0, 600, Align::Left, theme.ink);
+                pen.text("Remove", area.inset(area.w - 110.0, 0.0, 38.0, 1.0), 12.0, 400, Align::Right, ink);
+                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w - 26.0, area.y + 15.0), 1.0, ink, 1.4);
+            }
+            (Id::Key(scan), _) => {
+                // The website's timing, with a slower return.
+                let down = self.pressed.contains(&scan);
+                let travel = self.ease(Part::Travel, item.id, down, if down { 45 } else { 130 }, changing);
+                draw_key(pen, theme, &item.label, area, travel, hover);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether an item needs drawing when `area` changes. Keys stay inside their own bounds.
+fn near(id: Id, place: Rect, area: Rect) -> bool {
+    let spread = if matches!(id, Id::Key(_)) { 0.0 } else { -5.0 };
+    place.inset(spread, spread, spread, spread).touches(&area)
+}
+
+/// A small window in a theme's own colors.
+fn draw_preview(pen: &Pen, look: &Theme, area: Rect) {
+    pen.fill(area, 8.0, Fill::Color(look.paper));
+    let case = area.inset(13.0, 11.0, 13.0, 11.0);
+    pen.fill(case, 5.0, Fill::Down(look.case, 0.0));
+    let width = (case.w - 8.0) / 6.0;
+    for (row, column) in (0..3).flat_map(|row| (0..6).map(move |column| (row, column))) {
+        let key = rect(case.x + 4.0 + width * column as f32, case.y + 4.0 + 9.0 * row as f32, width - 1.5, 7.5);
+        let cap = if column % 5 == 0 { &look.modifier } else { &look.key };
+        pen.fill(key, 2.0, Fill::Color(if (row, column) == (1, 5) { BRIGHT } else { cap.top[1].1 }));
+    }
+}
+
+/// Orange that can be read as text.
+const fn accent_ink(theme: &Theme) -> u32 {
+    if theme.dark { 0xff8a4aff } else { 0xad3a05ff }
+}
+
+/// The row of the sound in use.
+const fn chosen_row(theme: &Theme) -> u32 {
+    mix(theme.panel, BRIGHT, 30)
+}
+
+/// The extension's on and off switch. The small one has no words.
+fn draw_switch(pen: &Pen, theme: &Theme, area: Rect, travel: f32, words: bool) {
+    let on = travel > 0.5;
+    let (radius, gap) = if words { (10.0, 4.0) } else { (8.0, 3.0) };
+    if travel < 1.0 {
+        pen.fill(area, radius, Fill::Down(CHARCOAL, 0.0));
+    }
+    pen.faded(travel, || pen.fill(area, radius, Fill::Down(ORANGE, 0.0)));
+    pen.outline(area, radius, if on || !theme.dark { 0x00000055 } else { theme.hover_edge }, 1.0);
+    pen.glint(area.inset(1.0, 1.0, 1.0, 1.0), radius - 1.0, 0xffffff33);
+    let width = if words { 30.0 } else { 18.0 };
+    let x = area.x + gap + (area.w - gap * 2.0 - width) * travel;
+    let knob = rect(x, area.y + gap, width, area.h - gap * 2.0);
+    pen.fill(knob.inset(0.0, 1.0, 0.0, -1.0), radius - 3.0, Fill::Color(0xb9ac97ff));
+    pen.fill(knob, radius - 3.0, Fill::Down(IVORY, 0.0));
+    if words {
+        let (text, x, ink) = if on { ("ON", area.x + 4.0, ON_ORANGE) } else { ("OFF", area.x + 34.0, 0xffffffff) };
+        pen.text(text, rect(x, area.y, 38.0, area.h - 1.0), 11.0, 700, Align::Center, ink);
+    }
+}
+
+/// The same drawing as `khotkhot.ico`, on its grid of 256.
+fn draw_logo(pen: &Pen, (x, y): (f32, f32), size: f32) {
+    const FACE: &[Stop] = &[(0.0, 0x4a4845ff), (1.0, 0x2b2a28ff)];
+    const LETTER: (u32, f32) = (0xfff6e8ff, 25.0);
+    const WAVE: (u32, f32) = (0xff6a22ff, 19.0);
+    let unit = size / 256.0;
+    let part = |height: f32| rect(x + 6.0 * unit, y + 6.0 * unit, 244.0 * unit, height * unit);
+    pen.fill(part(244.0), 54.0 * unit, Fill::Color(0x171615ff));
+    pen.fill(part(212.0), 54.0 * unit, Fill::Down(FACE, 0.0));
+    pen.outline(part(212.0), 54.0 * unit, 0xffffff29, 5.0 * unit);
+    for (path, (color, width)) in [
+        ("M66 58V166M128 58L82 112L128 166", LETTER),
+        ("M158 82Q178 112 158 142M188 60Q222 112 188 164", WAVE),
+    ] {
+        pen.line(path, (x, y), unit, color, width * unit);
+    }
+    // Lines end flat, so dots round them.
+    for (ends, (color, width)) in [
+        ([(66.0, 58.0), (66.0, 166.0), (128.0, 58.0), (128.0, 166.0)], LETTER),
+        ([(158.0, 82.0), (158.0, 142.0), (188.0, 60.0), (188.0, 164.0)], WAVE),
+    ] {
+        for (left, top) in ends {
+            pen.dot((x + left * unit, y + top * unit), width / 2.0 * unit, color);
+        }
+    }
+}
+
+fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover: f32) {
+    let (cap, ink) = match name {
+        "enter" | "backspace" => (&ACCENT_CAP, 0xfff6e6ff),
+        "space" => (&theme.key, theme.ink),
+        _ if name.len() > 1 => (&theme.modifier, theme.ink),
+        _ => (&theme.key, theme.ink),
+    };
+    pen.fill(area, 6.0, Fill::Color(theme.key_hole));
+    // The cap travels down inside the key's own bounds.
+    pen.clip(area, || {
+        let area = rect(area.x, area.y + 8.0 * travel, area.w, area.h);
+        pen.fill(area, 6.0, Fill::Across(cap.side));
+        pen.clip(rect(area.x, area.y + 17.0, area.w, area.h - 17.0), || {
+            pen.fill(area.inset(1.0, 11.0, 1.0, 0.0), 6.0, Fill::Down(cap.front, 0.0));
+        });
+        let face = area.inset(4.0, 2.0, 4.0, area.h * 0.28);
+        pen.fill(face, 7.0, Fill::Down(cap.top, 0.08));
+        pen.fill(face, 7.0, Fill::Color(0xffffff00 | (hover * 24.0) as u32));
+        pen.glint(face, 7.0, theme.key_glint);
+
+        let icon = match name {
+            "enter" => "M17 4v8H4.5M8 7l-5 5 5 5",
+            "backspace" => "M7 4H18V16H7L1.5 10ZM10 8l4 4m0-4-4 4",
+            "arrLeft" => "M17 10H3m6-6-6 6 6 6",
+            "arrRight" => "M3 10h14m-6-6 6 6-6 6",
+            "arrUp" => "M10 17V3m-6 6 6-6 6 6",
+            "arrDown" => "M10 3v14m-6-6 6 6 6-6",
+            _ => "",
+        };
+        if !icon.is_empty() {
+            let at = (face.x + face.w / 2.0 - 9.0, face.y + face.h / 2.0 - 9.0);
+            return pen.line(icon, at, 0.9, ink, 1.7);
+        }
+        let (text, size, weight) = match name {
+            "capsLock" => ("caps", 11.0, 600),
+            "shiftLeft" | "shiftRight" => ("shift", 11.0, 600),
+            "ctrlLeft" | "ctrlRight" => ("ctrl", 11.0, 600),
+            "optionLeft" | "optionRight" => ("alt", 11.0, 600),
+            "command" => ("win", 11.0, 600),
+            "space" => return,
+            "-" => ("−", 15.0, 700),
+            _ if name.len() > 1 => (name, 11.0, 600),
+            _ => (name, 15.0, 700),
+        };
+        pen.text(&if name.len() == 1 { text.to_uppercase() } else { text.into() }, face, size, weight, Align::Center, ink);
+        if name == "f" || name == "j" {
+            pen.fill(rect(face.x + face.w / 2.0 - 4.5, face.y + face.h - 3.0, 9.0, 1.0), 0.0, Fill::Color(theme.home));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_fit_the_board_without_overlap() {
+        let keys = board_keys();
+        assert_eq!(keys.len(), 77);
+        for (i, a) in keys.iter().enumerate() {
+            assert!(a.area.x > BOARD.0 && a.area.x + a.area.w < BOARD.0 + 720.0, "{}", a.name);
+            assert!(keys[i + 1..].iter().all(|b| !a.area.touches(&b.area)), "{}", a.name);
+        }
+    }
+
+    #[test]
+    fn every_theme_is_readable() {
+        let light = |color: u32| -> f32 {
+            let part = |shift: u32| {
+                let value = (color >> shift & 0xff) as f32 / 255.0;
+                if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * part(24) + 0.7152 * part(16) + 0.0722 * part(8)
+        };
+        let contrast = |a: u32, b: u32| (light(a).max(light(b)) + 0.05) / (light(a).min(light(b)) + 0.05);
+        for (name, theme) in &THEMES {
+            // Roughly how far the materials stray from their usual grey or white, under the thinnest tint.
+            for behind in if theme.dark { [BLACK, 0x484848ff] } else { [0xe0e0e0ff, WHITE] } {
+                let back = mix(behind, theme.paper, LEAST_TINT * 256 / 100);
+                assert!(contrast(theme.secondary, back) >= 4.5, "{name} on glass {back:x}: {}", contrast(theme.secondary, back));
+            }
+            assert!(contrast(accent_ink(theme), theme.panel) >= 4.5, "{name} link: {}", contrast(accent_ink(theme), theme.panel));
+            for back in [theme.paper, theme.panel, theme.line, chosen_row(theme)] {
+                assert!(contrast(theme.ink, back) >= 4.5, "{name} ink on {back:x}");
+            }
+            for back in [theme.paper, theme.panel, theme.face[0].1, theme.face[1].1, chosen_row(theme)] {
+                assert!(contrast(theme.secondary, back) >= 4.5, "{name} secondary on {back:x}: {}", contrast(theme.secondary, back));
+            }
+            for stop in theme.key.top.iter().chain(theme.modifier.top) {
+                assert!(contrast(theme.ink, stop.1) >= 4.5, "{name} legend on {:x}: {}", stop.1, contrast(theme.ink, stop.1));
+            }
+        }
+    }
+
+    #[test]
+    fn volume_follows_the_mouse() {
+        assert_eq!([0.0, VOLUME.x + VOLUME.w / 2.0, WIDTH].map(|x| slider_at(Id::Volume, x)), [0, 100, 200]);
+        assert_eq!([0.0, TINT.x + TINT.w / 2.0, WIDTH].map(|x| slider_at(Id::Tint, x)), [LEAST_TINT, 70, 100]);
+        assert_eq!([0.0, CORNERS.x + CORNERS.w / 2.0, WIDTH].map(|x| slider_at(Id::Corners, x)), [0, LARGEST / 2, LARGEST]);
+    }
+}

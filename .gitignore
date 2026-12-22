@@ -1,0 +1,4 @@
+target/
+dist/
+# Sounds for your own build only.
+sounds/private/
