@@ -15,6 +15,7 @@ mod pack;
 mod settings;
 mod sound;
 mod ui;
+mod watch;
 
 use accesskit_windows::{Adapter, QueuedEvents};
 use corners::Corners;
@@ -56,6 +57,9 @@ const FRAME: u32 = WM_APP + 5;
 const FETCHED: u32 = WM_APP + 6;
 const IMPORT: u32 = WM_APP + 7;
 const PREVIEW_TIMER: usize = 1;
+const LOCK_TIMER: usize = 2;
+/// The sound of the mouse buttons.
+const MOUSE: &str = "button-mx-master-3";
 const CLASS: PCWSTR = w!("KhotKhot.Window");
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
 const ON: usize = 1;
@@ -82,6 +86,7 @@ pub struct App {
     player: Player,
     typist: Typist,
     pack: Arc<Pack>,
+    mouse: Option<Arc<Pack>>,
     voices: Vec<Voice>,
     voice: usize,
     passwords: Option<PasswordWatch>,
@@ -148,6 +153,7 @@ impl App {
             player: Player::start()?,
             typist: Typist::default(),
             pack: Arc::new(pack),
+            mouse: None,
             voices,
             voice,
             passwords: None,
@@ -198,8 +204,26 @@ impl App {
         (!self.settings.quiet.iter().any(|name| name == app)).then_some(app)
     }
 
+    /// Why the extras keep the app quiet now, for the page of keys.
+    fn hush(&self) -> Option<&'static str> {
+        let reason = |flag, reason| self.settings.get(flag) && watch::found(reason);
+        if reason(Flag::Calls, watch::CALL) {
+            Some("Quiet, because an app is using the microphone.")
+        } else if reason(Flag::Music, watch::MUSIC) {
+            Some("Quiet, because music or a video is playing.")
+        } else if reason(Flag::Headphones, watch::SPEAKERS) {
+            Some("Quiet, because no headphones are in use.")
+        } else {
+            None
+        }
+    }
+
+    fn silent(&self) -> bool {
+        self.settings.paused || self.quiet_now().is_some() || self.hush().is_some()
+    }
+
     fn typed(&mut self, scan: u16, down: bool, time: u32) {
-        let silent = self.settings.paused || self.quiet_now().is_some() || front::in_password();
+        let silent = self.silent() || front::in_password();
         if let Some(pack) = self.typist.key(scan, down, time, (!silent).then_some(&self.pack)) {
             self.sound(&pack, scan, down);
         }
@@ -209,13 +233,29 @@ impl App {
         }
     }
 
+    /// Plays a mouse button. This window's own controls stay silent, because some of them play samples.
+    fn clicked(&mut self, button: u16, down: bool, at: POINT) {
+        let own = unsafe { GetAncestor(WindowFromPoint(at), GA_ROOT) } == self.window;
+        if self.silent() || own {
+            return;
+        }
+        let (left, width) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN)) };
+        let place = (2.0 * (at.x - left) as f32 / width.max(1) as f32 - 1.0).clamp(-1.0, 1.0);
+        self.strike(self.mouse.as_ref().unwrap_or(&self.pack), None, button, place, down);
+    }
+
     fn sound(&self, pack: &Pack, scan: u16, down: bool) {
+        self.strike(pack, keys::name(scan), scan, keys::position(scan), down);
+    }
+
+    /// `place` is -1 at the left and 1 at the right.
+    fn strike(&self, pack: &Pack, name: Option<&str>, scan: u16, place: f32, down: bool) {
         if !down && !self.settings.get(Flag::Release) {
             return;
         }
         let vary = self.settings.get(Flag::Vary);
         let chance = if vary { RandomState::new().hash_one(scan) } else { scan as u64 };
-        let key = pack.find(keys::name(scan));
+        let key = pack.find(name);
         // Some packs have release sounds for only a part of the keys, or for none.
         let up = || if key.up.is_empty() { &pack.find(None).up } else { &key.up };
         let clips = if down { &key.down } else { up() };
@@ -227,7 +267,7 @@ impl App {
         self.player.play(Note {
             clip: clips[chance as usize % clips.len()].clone(),
             gain: if down { 1.0 } else { 0.75 } * if self.settings.get(Flag::Even) { pack.gain(press) } else { 1.0 },
-            pan: if self.settings.get(Flag::Follow) && self.settings.get(Flag::Stereo) { keys::position(scan) * 0.6 } else { 0.0 },
+            pan: if self.settings.get(Flag::Follow) && self.settings.get(Flag::Stereo) { place * 0.6 } else { 0.0 },
             pitch: if vary { 0.99 + 0.02 * (chance >> 32) as f32 / u32::MAX as f32 } else { 1.0 },
         });
     }
@@ -378,6 +418,16 @@ impl App {
         self.play_steps(voice, sample());
     }
 
+    /// Goes to the next favorite, or the next sound without favorites, and says its name while the window is away.
+    fn switch(&mut self, by: isize) {
+        let favorites: Vec<usize> = (0..self.voices.len()).filter(|&i| self.is_favorite(i)).collect();
+        let next = next_voice(self.voice, by, &favorites, self.voices.len());
+        self.set_voice(next);
+        if !self.in_front && self.voice == next {
+            self.tell(&self.voices[next].name);
+        }
+    }
+
     fn set_volume(&mut self, volume: u32) {
         self.settings.volume = volume;
         self.player.controls.volume.store(volume, Relaxed);
@@ -518,13 +568,39 @@ impl App {
             Flag::Ding => self.mute_ding(on && !self.settings.paused),
             Flag::Passwords => self.passwords = on.then(PasswordWatch::start),
             Flag::Shortcut => unsafe {
-                let _ = UnregisterHotKey(self.window, 1);
+                for id in 1..=3 {
+                    let _ = UnregisterHotKey(self.window, id);
+                }
                 // Another app may own the shortcut already.
                 let keys = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
                 self.shortcut_ready = on && RegisterHotKey(self.window, 1, keys, 'K' as u32).is_ok();
+                if on {
+                    let _ = RegisterHotKey(self.window, 2, keys, VK_PRIOR.0 as u32);
+                    let _ = RegisterHotKey(self.window, 3, keys, VK_NEXT.0 as u32);
+                }
             },
+            Flag::Mouse => {
+                let find = || self.voices.iter().find(|voice| voice.id == MOUSE)?.load();
+                self.mouse = on.then(find).flatten().map(Arc::new);
+                hook::hear_mouse(on);
+            }
+            Flag::Headphones => watch::want(self.window, watch::SPEAKERS, on),
+            Flag::Calls => watch::want(self.window, watch::CALL, on),
+            Flag::Music => watch::want(self.window, watch::MUSIC, on),
             _ => {}
         }
+    }
+
+    fn lock(&mut self, on: bool) {
+        hook::lock(on);
+        unsafe {
+            if on {
+                SetTimer(self.window, LOCK_TIMER, 1000, None);
+            } else {
+                let _ = KillTimer(self.window, LOCK_TIMER);
+            }
+        }
+        self.refresh();
     }
 
     /// Apps ding when a key has nowhere to go, which spoils the typing sounds. Windows
@@ -631,6 +707,7 @@ impl App {
                 let _ = PostMessageW(self.window, WM_CLOSE, WPARAM(0), LPARAM(0));
             },
             Id::Flag(flag) => self.toggle(flag),
+            Id::Clean => self.lock(hook::locked() == 0),
             Id::Theme(theme) => {
                 self.settings.theme = theme;
                 self.settings.save();
@@ -884,6 +961,8 @@ impl App {
 
     fn hidden(&mut self) {
         self.stop_preview();
+        // The button that unlocks the keys is gone.
+        self.lock(false);
         self.pressed.clear();
         (self.view, self.from) = (View::Keys, View::Keys);
         (self.focus, self.hover, self.active) = (None, None, None);
@@ -908,6 +987,36 @@ impl App {
         }
         let _ = unsafe { Shell_NotifyIconW(change, &icon) };
     }
+
+    /// Shows a short message beside the tray, without a sound.
+    fn tell(&self, text: &str) {
+        let mut icon = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.window,
+            uID: 1,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME,
+            ..Default::default()
+        };
+        // The last unit stays 0.
+        for (to, from) in icon.szInfo[..255].iter_mut().zip(text.encode_utf16()) {
+            *to = from;
+        }
+        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &icon) };
+    }
+}
+
+/// The sound that is `by` steps from this one in the list of favorites, or in the whole list when there are none.
+fn next_voice(voice: usize, by: isize, favorites: &[usize], count: usize) -> usize {
+    if favorites.is_empty() {
+        return (voice as isize + by).rem_euclid(count as isize) as usize;
+    }
+    let at = match favorites.binary_search(&voice) {
+        Ok(at) => at as isize + by,
+        // From between two favorites, a step back goes to the one before.
+        Err(after) => after as isize + by.min(0),
+    };
+    favorites[at.rem_euclid(favorites.len() as isize) as usize]
 }
 
 /// The app's name, with Shift held for the capitals.
@@ -1058,8 +1167,22 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             hook::KEY => {
                 with(|app| app.typed(wparam.0 as u16, lparam.0 != 0, GetMessageTime() as u32));
             }
+            hook::CLICK => {
+                let at = POINT { x: lparam.0 as i32, y: (lparam.0 >> 32) as i32 };
+                with(|app| app.clicked(wparam.0 as u16 / 2, wparam.0 % 2 == 1, at));
+            }
+            watch::CHANGED => {
+                with(App::refresh);
+            }
             WM_HOTKEY => {
-                with(|app| app.set_paused(!app.settings.paused));
+                with(|app| match wparam.0 {
+                    2 => app.switch(-1),
+                    3 => app.switch(1),
+                    _ => app.set_paused(!app.settings.paused),
+                });
+            }
+            WM_TIMER if wparam.0 == LOCK_TIMER => {
+                with(|app| if hook::locked() > 0 { app.refresh() } else { app.lock(false) });
             }
             WM_TIMER if wparam.0 == PREVIEW_TIMER => {
                 with(App::next_step);
@@ -1307,6 +1430,26 @@ mod tests {
         app.mute_ding(false);
         app.voices.retain(|voice| voice.kind != MINE);
         app
+    }
+
+    #[test]
+    fn the_mouse_has_its_own_sound() {
+        let mut app = app();
+        app.settings.set(Flag::Mouse, true);
+        app.apply(Flag::Mouse);
+        let mouse = app.mouse.take().unwrap();
+        assert!(!mouse.find(None).down.is_empty() && !mouse.find(None).up.is_empty());
+        app.settings.set(Flag::Mouse, false);
+        app.apply(Flag::Mouse);
+        assert!(app.mouse.is_none());
+    }
+
+    #[test]
+    fn shortcuts_step_through_the_favorites() {
+        assert_eq!((next_voice(0, -1, &[], 5), next_voice(4, 1, &[], 5)), (4, 0));
+        let step = |voice, by| next_voice(voice, by, &[2, 5, 9], 12);
+        assert_eq!((step(5, 1), step(9, 1), step(2, -1)), (9, 2, 9));
+        assert_eq!((step(6, 1), step(6, -1), step(11, 1), step(0, -1)), (9, 5, 2, 9));
     }
 
     #[test]

@@ -202,6 +202,8 @@ KhotKhot reads Ogg files with [Symphonia](https://github.com/pdeljanov/Symphonia
 
 Rounded screen corners follow the idea of [Arco](https://github.com/Gleptech/Arco) by Gleptech, which is under the MIT License. The code is our own.
 
+The extras, such as mouse clicks and silence during calls and music, follow ideas from [Thock](https://github.com/kamillobinski/thock) by Kamil Lobinski, which is under the MIT License. The code is our own.
+
 ## Type Joy license
 
 MIT License

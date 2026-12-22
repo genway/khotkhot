@@ -27,6 +27,10 @@ pub enum Flag {
     Shortcut,
     Ding,
     Passwords,
+    Mouse,
+    Headphones,
+    Calls,
+    Music,
 }
 
 pub struct Choice {
@@ -42,9 +46,9 @@ const fn choice(flag: Flag, key: &'static str, default: bool, title: &'static st
     Choice { flag, key, default, title, detail }
 }
 
-/// In the order of `Flag`. The settings page shows the first six under Sound and the rest under App.
+/// In the order of `Flag`. The settings page shows six under Sound, six under App and the rest under Extras.
 #[rustfmt::skip]
-pub const CHOICES: [Choice; 12] = [
+pub const CHOICES: [Choice; 16] = [
     choice(Flag::Stereo, "Stereo", true, "Stereo", "Wide sound that fills both speakers"),
     choice(Flag::Room, "Room", true, "Room sound", "The soft echo of a real desk and room"),
     choice(Flag::Follow, "Follow", true, "Follow key position", "Left keys play left, right keys play right"),
@@ -54,9 +58,13 @@ pub const CHOICES: [Choice; 12] = [
     choice(Flag::Startup, "", false, "Start with Windows", "Opens quietly in the tray"),
     choice(Flag::Minimize, "MinimizeToTray", true, "Minimize to the tray", "Leaves the taskbar free"),
     choice(Flag::Close, "CloseToTray", true, "Keep running when closed", "Quit from the tray icon instead"),
-    choice(Flag::Shortcut, "Shortcut", true, "Alt+Shift+K shortcut", "Turns sounds on or off from any app"),
+    choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes the sound"),
     choice(Flag::Ding, "MuteDing", true, "Mute the Windows error sound", "No ding when there is nowhere to type"),
     choice(Flag::Passwords, "Passwords", false, "Quiet in password fields", "Stays silent while you type a password"),
+    choice(Flag::Mouse, "Mouse", false, "Mouse click sounds", "Clicks play from their place on the screen"),
+    choice(Flag::Headphones, "Headphones", false, "Only with headphones", "Silent while the sound goes to speakers"),
+    choice(Flag::Calls, "Calls", false, "Quiet during calls", "Silent while an app uses the microphone"),
+    choice(Flag::Music, "Music", false, "Quiet while music plays", "Silent during songs and videos, also in a browser"),
 ];
 
 pub struct Settings {

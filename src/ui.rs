@@ -4,6 +4,7 @@
 use crate::App;
 use crate::corners::LARGEST;
 use crate::draw::{Align, Fill, Pen, Rect, Stop, rect};
+use crate::hook;
 use crate::keys;
 use crate::motion::Part;
 use crate::pack::{KINDS, MINE};
@@ -228,6 +229,8 @@ pub enum Id {
     Backdrop(u32),
     Tint,
     Corners,
+    /// Locks the keys, or unlocks them.
+    Clean,
     /// Opens the Windows page that has the transparency switch.
     Transparency,
     /// Opens one of `LINKS`.
@@ -272,6 +275,7 @@ impl Id {
             Id::Forget(i) => (25, i as u64),
             Id::Link(i) => (26, i as u64),
             Id::Corners => (27, 0),
+            Id::Clean => (28, 0),
         };
         kind << 32 | value
     }
@@ -309,20 +313,24 @@ const SCREEN: Rect = rect(334.0, 178.0, 288.0, 162.0);
 /// The pages of sounds after all types.
 pub const FAVORITES: usize = KINDS.len();
 pub const ALL: usize = KINDS.len() + 1;
+/// Below the switches of the extras.
+const CLEAN: Rect = rect(206.0, 318.0, 544.0, 56.0);
 const STAR: &str = "M8,1.5 L9.9,5.6 14.4,6.2 11.1,9.3 12,13.8 8,11.6 4,13.8 4.9,9.3 1.6,6.2 6.1,5.6 Z";
 /// The parts of the settings, each with its icon.
-pub const TABS: [(&str, &str); 6] = [
+pub const TABS: [(&str, &str); 7] = [
     ("Sound", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
     ("Appearance", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
     ("App", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
+    ("Extras", "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15"),
     ("Quiet apps", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
     ("Screen", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
     ("About", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,9 V14 M10,6 V6.8"),
 ];
 const APPEARANCE: usize = 1;
-const QUIET_APPS: usize = 3;
-const SCREENS: usize = 4;
-const ABOUT: usize = 5;
+const EXTRAS: usize = 3;
+const QUIET_APPS: usize = 4;
+const SCREENS: usize = 5;
+const ABOUT: usize = 6;
 /// The links on the About page, with their places: a button and a name.
 pub const LINKS: [(&str, &str, Rect); 2] = [
     ("Source Code", "https://github.com/genway/khotkhot", rect(222.0, 158.0, 124.0, 34.0)),
@@ -446,7 +454,8 @@ impl App {
             let flags = match self.tab {
                 0 => 0..6,
                 APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
-                _ => 6..CHOICES.len(),
+                EXTRAS => 12..CHOICES.len(),
+                _ => 6..12,
             };
             for i in flags {
                 let choice = &CHOICES[i];
@@ -466,6 +475,10 @@ impl App {
                 } else if self.settings.backdrop > 0 && !self.transparency {
                     items.push(item(Id::Transparency, rect(508.0, 440.0, 226.0, 36.0), Kind::Button, "Open Windows color settings"));
                 }
+            }
+            if self.tab == EXTRAS {
+                let label = if hook::locked() > 0 { "Unlock the keys" } else { "Lock the keys" };
+                items.push(item(Id::Clean, rect(594.0, CLEAN.y + 10.0, 140.0, 36.0), Kind::Button, label));
             }
             if self.tab == SCREENS {
                 items.push(item(Id::Corners, CORNERS, Kind::Slider(self.settings.corners, 0, LARGEST), "Rounded screen corners"));
@@ -762,7 +775,7 @@ impl App {
         pen.dot(lamp, 3.5, 0xffad3bff);
         pen.dot(lamp, 1.8, 0xfff8d4ff);
 
-        let hint = "Type anywhere to hear it, or tap a key.";
+        let hint = self.hush().unwrap_or("Type anywhere to hear it, or tap a key.");
         pen.text(hint, rect(30.0, 418.0, 720.0, 20.0), 13.0, 400, Align::Center, theme.secondary);
     }
 
@@ -852,8 +865,17 @@ impl App {
                 line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
             }
             _ => {
-                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, FLAG_HEIGHT * 6.0), 12.0);
-                for i in 1..6 {
+                let mut rows = 6;
+                if self.tab == EXTRAS {
+                    rows = 4;
+                    let detail = match hook::locked() {
+                        0 => "Holds back every key for a minute while you wipe".into(),
+                        left => format!("Keys come back in {left} s, or when you click Unlock"),
+                    };
+                    titled(CLEAN, 360.0, "Clean the keyboard", &detail);
+                }
+                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, FLAG_HEIGHT * rows as f32), 12.0);
+                for i in 1..rows {
                     pen.fill(rect(CONTENT.x + 16.0, flag_area(i).y, CONTENT.w - 32.0, 1.0), 0.0, Fill::Color(theme.line));
                 }
             }
@@ -1066,7 +1088,7 @@ impl App {
                 let at = (face.x + face.w / 2.0 - 10.0, face.y + face.h / 2.0 - 10.0);
                 pen.line(icon, at, 1.0, theme.ink, 1.7);
             }
-            (Id::Quiet | Id::Transparency, _) => {
+            (Id::Quiet | Id::Transparency | Id::Clean, _) => {
                 let face = button(area);
                 pen.text(&item.label, face.inset(10.0, 0.0, 10.0, 1.0), 13.0, 500, Align::Center, theme.ink);
             }

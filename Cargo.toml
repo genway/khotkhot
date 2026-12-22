@@ -1,6 +1,6 @@
 [package]
 name = "khotkhot"
-version = "0.6.5"
+version = "0.7.0"
 description = "Mechanical keyboard sounds for every Windows program"
 license = "MIT"
 repository = "https://github.com/genway/khotkhot"
@@ -22,7 +22,9 @@ zip = { version = "2", default-features = false, features = ["deflate-flate2", "
 [dependencies.windows]
 version = "0.58"
 features = [
+  "Foundation_Collections",
   "Foundation_Numerics",
+  "Media_Control",
   "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_DirectWrite",
   "Win32_Graphics_Dwm",
@@ -34,6 +36,7 @@ features = [
   "Win32_Media_Multimedia",
   "Win32_Security",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_Com_Urlmon",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
@@ -45,6 +48,7 @@ features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ]
 
