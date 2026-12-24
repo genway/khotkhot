@@ -22,6 +22,10 @@ const EXTRA_CODES: [(u16, &str); 17] = [
     (0x11D, "ctrlRight"), (0x153, "delete"), (0x163, "fn"),
 ];
 
+/// What the knob on many keyboards sends for each step that it turns, and what volume keys send.
+pub const VOLUME_DOWN: u16 = 0x12E;
+pub const VOLUME_UP: u16 = 0x130;
+
 /// The pack's name for a scan code, or None for its default sound.
 pub fn name(scan: u16) -> Option<&'static str> {
     match SCAN_CODES.get(scan as usize) {

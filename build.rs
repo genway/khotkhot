@@ -67,7 +67,12 @@ fn list_sounds() {
             list.push((root.join(format!("../packs/{id}.zip")), label(id), kind.to_owned()));
         }
     }
-    let folders = [Some(root.clone()), (!web).then(|| root.join("private"))];
+    let private = root.join("private");
+    if !web && fs::read_dir(&private).is_ok_and(|mut files| files.any(|file| file.is_ok_and(|file| file.path().extension().is_some_and(|kind| kind == "zip")))) {
+        // Such an app keeps its own sounds, so updates do not replace it.
+        println!("cargo:rustc-env=KHOTKHOT_OWN=1");
+    }
+    let folders = [Some(root.clone()), (!web).then_some(private)];
     for entry in folders.into_iter().flatten().filter_map(|folder| fs::read_dir(folder).ok()).flatten() {
         let file = entry.unwrap().path();
         if file.extension().is_some_and(|kind| kind == "zip") {

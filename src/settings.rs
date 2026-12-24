@@ -1,6 +1,7 @@
 //! Saved choices, kept in the registry under the current user.
 
 use crate::corners;
+use crate::dials::Dials;
 use crate::ui::{THEMES, Theme};
 use std::ffi::c_void;
 use windows::Win32::System::Registry::*;
@@ -61,7 +62,7 @@ pub const CHOICES: [Choice; 16] = [
     choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes the sound"),
     choice(Flag::Ding, "MuteDing", true, "Mute the Windows error sound", "No ding when there is nowhere to type"),
     choice(Flag::Passwords, "Passwords", false, "Quiet in password fields", "Stays silent while you type a password"),
-    choice(Flag::Mouse, "Mouse", false, "Mouse click sounds", "Clicks play from their place on the screen"),
+    choice(Flag::Mouse, "Mouse", false, "Mouse sounds", "Buttons and wheel, from their place on the screen"),
     choice(Flag::Headphones, "Headphones", false, "Only with headphones", "Silent while the sound goes to speakers"),
     choice(Flag::Calls, "Calls", false, "Quiet during calls", "Silent while an app uses the microphone"),
     choice(Flag::Music, "Music", false, "Quiet while music plays", "Silent during songs and videos, also in a browser"),
@@ -84,6 +85,10 @@ pub struct Settings {
     pub quiet: Vec<String>,
     /// Ids of keyboards.
     pub favorites: Vec<String>,
+    /// How keys and the mouse are shown on the screen.
+    pub dials: Dials,
+    /// Whether new versions install themselves.
+    pub updates: bool,
 }
 
 /// A thinner tint would make text hard to read.
@@ -110,6 +115,8 @@ impl Settings {
             corners: read_number(HOME, "Corners").unwrap_or(0).min(corners::LARGEST),
             quiet: list("QuietApps"),
             favorites: list("Favorites"),
+            dials: Dials::load(|name| read_number(HOME, name)),
+            updates: read_number(HOME, "Updates").unwrap_or(0) != 0,
         }
     }
 
@@ -135,6 +142,8 @@ impl Settings {
         write_number(HOME, "Backdrop", self.backdrop);
         write_number(HOME, "Tint", self.tint);
         write_number(HOME, "Corners", self.corners);
+        write_number(HOME, "Updates", self.updates as u32);
+        self.dials.save(|name, value| write_number(HOME, name, value));
         write_text(HOME, "Favorites", &self.favorites.join("|"));
         // File names cannot contain a pipe.
         write_text(HOME, "QuietApps", &self.quiet.join("|"));

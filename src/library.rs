@@ -99,17 +99,22 @@ pub fn download(id: &str) -> PathBuf {
     folder("Downloads").join(format!("{id}.zip"))
 }
 
+/// Downloads a file into a folder, which is made when it is missing.
+pub fn bring(from: &str, to: &Path) -> bool {
+    let _ = to.parent().map(fs::create_dir_all);
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        URLDownloadToFileW(None, &HSTRING::from(from), &HSTRING::from(to), 0, None).is_ok()
+    }
+}
+
 /// Brings a sound from the web. False without a connection, or when something else arrives.
 pub fn fetch(id: &str) -> bool {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let Some(web) = WEB else { return false };
     let file = download(id);
     let part = file.with_extension(format!("{}.part", COUNT.fetch_add(1, Relaxed)));
-    let _ = fs::create_dir_all(folder("Downloads"));
-    let arrived = unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        URLDownloadToFileW(None, &HSTRING::from(format!("{}/{id}.zip", web.trim_end_matches('/'))), &HSTRING::from(part.as_path()), 0, None).is_ok()
-    };
+    let arrived = bring(&format!("{}/{id}.zip", web.trim_end_matches('/')), &part);
     let whole = arrived && fs::read(&part).is_ok_and(|bytes| Pack::read(id, &bytes).is_some()) && fs::rename(&part, &file).is_ok();
     let _ = fs::remove_file(part);
     whole

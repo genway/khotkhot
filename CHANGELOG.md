@@ -2,6 +2,71 @@
 
 Every version of KhotKhot, newest first. New features raise the middle number, and fixes raise the last one.
 
+## [1.1.0] - 2026-12-24
+
+> Shows every key on the screen, in your own style.
+
+### New features
+
+- **Keystrokes on the screen**\
+  Shows the keys you press as key caps, for lessons, recordings and streams. Shortcuts stay together with a plus sign between their keys, letters join into words, and repeats are counted. Turn it on in **Settings > Keystrokes**, from the tray, or with <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>.
+
+- **Every part of it is yours**\
+  Sixteen styles, 17 palettes and your own colors for keys, modifiers, text, sides, pressed keys and the panel. Change the size, roundness, spacing, opacity, animation, speed, and how long keys stay. Drag them to any place on any screen. The preview plays once for each change, and you can type in it.
+
+- **Colors you can recognize**\
+  Each part of a key has its own small picture in your colors: the key, its text, its sides, the pressed key and the panel. Point at one, and that part lights up in the preview.
+
+- **The look of real keyboards**\
+  Eight of the styles follow real caps: Cherry, Domed, Retro, Typewriter, Laptop, Curved, Pudding and RGB.
+
+- **Every press moves**\
+  A key goes down, bounces, jumps, shakes or sends out a ripple each time you press it, alone or in a shortcut. You choose how strongly.
+
+- **From any side**\
+  Keys fade, slide, spring, zoom or pop in from below, above, the left, the right or their own place, and leave to any side. Every key stays where it is while others come.
+
+- **Never too many**\
+  Three keys at most are shown at once, and older ones make room. Choose any number from one to ten in **Motion**. A shortcut always stays whole. With **Stack up**, shortcuts lie on each other in rows.
+
+- **Mouse highlight**\
+  A shape around the pointer helps others follow it, and clicks spread like a ripple. Choose from ten shapes, and any size, thickness, fill and color.
+
+- **Your own mouse cursor**\
+  Eighteen cursors in any size and color, from arrows and a hand to rings and targets. They work in all of Windows, and your old cursor comes back when you turn this off or quit.
+
+- **Passwords stay private**\
+  Keys are not shown while the cursor is in a password field, or while Windows asks for a PIN or a permission. **Only shortcuts** hides everything else that you type, too.
+
+- **Updates from GitHub**\
+  **Settings > About** can check for a new version and install it with one click. Choose **Automatic**, and KhotKhot looks once a day and restarts while you are away. Every download is checked before it is used. At first this is **Manual**, and nothing is checked until you ask.
+
+- **A new tray menu**\
+  Right-click the tray icon for the switch, the volume, your favorites and every sound by type. Listen to a sound with its play button, or click its name to use it. The menu stays open while you try them, and wears the colors of your theme.
+
+- **Volume knobs**\
+  Turning the knob of a keyboard now sounds like a knob, with one set of steps for louder and another for softer. Before, it played a key.
+
+- **A real Razer mouse**\
+  Mouse sounds are now recordings of a Razer Orochi V2, made from 2 cm away. Each button has three or four takes of its press and of its release, so repeated clicks vary.
+
+- **Back and forward buttons**\
+  Both side buttons click too, each with its own sound.
+
+- **Scroll wheel**\
+  Each step of the wheel ticks softly. The middle button has the sound of a pressed wheel.
+
+### Improvements
+
+- **A logo that types its own name**\
+  The logo is now at the top of the window. Its key goes down twice, and each press brings out a word. Click it to hear "khot, khot" in your own sound.
+
+- **One name for all of it**\
+  The switch in **Settings > Extras** is now called **Mouse sounds**.
+
+- **201 sounds**\
+  Razer Orochi V2 Mouse is also in the library, under **Buttons**, for use on the keyboard.
+
 ## [0.7.0] - 2026-12-22
 
 > Knows when to be quiet. Clicks along with your mouse.
@@ -65,5 +130,6 @@ These versions were not published. They show how the app grew.
 
 </details>
 
+[1.1.0]: https://github.com/genway/khotkhot/releases/tag/v1.1.0
 [0.7.0]: https://github.com/genway/khotkhot/releases/tag/v0.7.0
 [0.6.5]: https://github.com/genway/khotkhot/releases/tag/v0.6.5

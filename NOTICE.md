@@ -24,10 +24,12 @@ Each recording was cut into single keystrokes and evened in volume. Where a reco
 | Ico Doornekamp, [bucklespring](https://github.com/zevv/bucklespring) | IBM Model M | [GPL-2.0](sounds/GPL-2.0.txt) |
 | [Monkeytype contributors](https://github.com/monkeytypegame/monkeytype) | Akko Lavender, Beep, Click, Kailh Box White, NK Creams, Pop, Razer Green, Rubber Keys, Tealios V2, Trust GXT and Typewriter | [GPL-3.0](sounds/GPL-3.0.txt) |
 | el_boss, Freesound [643558](https://freesound.org/s/643558/) and [643559](https://freesound.org/s/643559/) | Kailh Box Jade and Gateron Black | CC0 1.0 |
+| el_boss, Freesound [643563](https://freesound.org/s/643563/) | The steps of a volume knob | CC0 1.0 |
 | tofu_delivery, Freesound [588650](https://freesound.org/s/588650/) | Custom Creamy | CC0 1.0 |
 | Techrul, Freesound [815614](https://freesound.org/s/815614/) | Rainy 75 | CC0 1.0 |
 | dr19, Freesound [703351](https://freesound.org/s/703351/) | Pure Thock | CC0 1.0 |
 | Cris, [Kliq by Crafter Station](https://github.com/crafter-station/kliq) | Kliq Cherry, MT3, OEM and XDA | [MIT](#kliq-license) |
+| Sadiquecat, Freesound [689312](https://freesound.org/s/689312/), [689313](https://freesound.org/s/689313/), [689315](https://freesound.org/s/689315/) and [689325](https://freesound.org/s/689325/) | Razer Orochi V2 Mouse | CC0 1.0 |
 | cabled_mess, Freesound [360604](https://freesound.org/s/360604/) | Vintage Typewriter | CC0 1.0 |
 | StavSounds, alpinemesh and yottasounds, [Freesound](https://freesound.org/people/StavSounds/packs/42151/) | Clicky Mix and Tactile Mix | CC0 1.0 |
 | unicaegames, [OpenGameArt](https://opengameart.org/content/keyboard-soundpack-1-typing-and-single-keystrokes) | Office Membrane | CC0 1.0 |
@@ -201,6 +203,8 @@ The Rust libraries inside `KhotKhot.exe`, with their licenses, are in [THIRD-PAR
 KhotKhot reads Ogg files with [Symphonia](https://github.com/pdeljanov/Symphonia), copyright (c) 2019-2022 The Project Symphonia Developers, under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Its source is available at that address.
 
 Rounded screen corners follow the idea of [Arco](https://github.com/Gleptech/Arco) by Gleptech, which is under the MIT License. The code is our own.
+
+Keystrokes on the screen and the mouse highlight follow ideas from [Keystro](https://keystro.app) and [Keyviz](https://github.com/mulaRahul/keyviz) by Rahul Mula. The code and the drawings are our own, and nothing was copied from either.
 
 The extras, such as mouse clicks and silence during calls and music, follow ideas from [Thock](https://github.com/kamillobinski/thock) by Kamil Lobinski, which is under the MIT License. The code is our own.
 

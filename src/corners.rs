@@ -72,7 +72,7 @@ impl Drop for Corners {
 }
 
 /// The place of each screen, and its scale.
-fn screens() -> Vec<(RECT, f32)> {
+pub fn screens() -> Vec<(RECT, f32)> {
     unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, area: *mut RECT, list: LPARAM) -> BOOL {
         let (mut dpi, mut same) = (96, 96);
         unsafe {
@@ -86,7 +86,7 @@ fn screens() -> Vec<(RECT, f32)> {
     list
 }
 
-fn create() -> Result<HWND> {
+pub fn create() -> Result<HWND> {
     let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     unsafe { CreateWindowExW(style, w!("Static"), None, WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, None, None, GetModuleHandleW(None)?, None) }
 }

@@ -32,7 +32,7 @@ impl ActionHandler for Handler {
             (Action::Increment, _) => RAISE,
             (Action::Decrement, _) => LOWER,
             // Anything else is a new value for the slider.
-            (Action::SetValue, Some(ActionData::NumericValue(value))) => value.clamp(0.0, 200.0) as isize,
+            (Action::SetValue, Some(ActionData::NumericValue(value))) => value.clamp(0.0, 1000.0) as isize,
             _ => return,
         };
         let _ = unsafe { PostMessageW(HWND(self.0 as _), ACTION, WPARAM(request.target.0 as usize), LPARAM(action)) };
@@ -59,12 +59,13 @@ pub fn tree(app: &App, scale: f64) -> TreeUpdate {
     notice.set_value(app.notice.as_deref().unwrap_or_default());
     notice.set_live(Live::Polite);
     let mut nodes = vec![(ROOT, root), (NOTICE, notice)];
-    nodes.extend(items.iter().map(|item| (NodeId(item.id.code()), node(app, item, scale))));
+    nodes.extend(items.iter().map(|item| (NodeId(item.id.code()), node(app, item, TOP, scale))));
     let focus = app.focus.filter(|id| items.iter().any(|item| item.id == *id));
     TreeUpdate { nodes, tree: Some(Tree::new(ROOT)), focus: focus.map_or(ROOT, |id| NodeId(id.code())) }
 }
 
-fn node(app: &App, item: &Item, scale: f64) -> Node {
+/// `top` is how far the items' origin is below the window's edge.
+pub fn node(app: &App, item: &Item, top: f32, scale: f64) -> Node {
     let mut node = Node::new(match item.kind {
         Kind::Button if matches!(item.id, Id::Link(_)) => Role::Link,
         Kind::Button => Role::Button,
@@ -77,7 +78,7 @@ fn node(app: &App, item: &Item, scale: f64) -> Node {
     });
     node.set_label(item.label.as_str());
     let edge = |value: f32| value as f64 * scale;
-    let area = item.area.inset(0.0, TOP, 0.0, -TOP);
+    let area = item.area.inset(0.0, top, 0.0, -top);
     node.set_bounds(Rect { x0: edge(area.x), y0: edge(area.y), x1: edge(area.x + area.w), y1: edge(area.y + area.h) });
     if !matches!(item.id, Id::Key(_)) {
         node.add_action(Action::Focus);

@@ -21,6 +21,14 @@ pub enum Part {
     Page,
     /// The radius of the screen's corners.
     Corners,
+    /// The logo in the title, which plays once.
+    Logo,
+    /// An item that gives way under the mouse.
+    Press,
+    /// The part of the preview whose color is asked about lights up once.
+    Flash,
+    /// The light that glides between the items of the tray menu.
+    Slide,
 }
 
 /// The longest time that a first frame may take from a movement.

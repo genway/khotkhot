@@ -4,26 +4,34 @@
 
 mod access;
 mod corners;
+mod cursor;
+mod dials;
 mod draw;
 mod front;
 mod hook;
 mod keys;
+mod layer;
 mod library;
 mod mechvibes;
 mod motion;
 mod pack;
+mod pointer;
 mod settings;
 mod sound;
+mod strokes;
 mod ui;
+mod update;
 mod watch;
 
 use accesskit_windows::{Adapter, QueuedEvents};
 use corners::Corners;
+use dials::Dial;
 use draw::{Canvas, Rect, Tools};
 use front::PasswordWatch;
 use keys::Typist;
 use motion::{Motion, Part};
 use pack::{FIRST, MINE, Pack, Voice};
+use pointer::Pointer;
 use settings::{CHOICES, Flag, LEAST_TINT, Settings};
 use sound::{Note, Player};
 use std::cell::RefCell;
@@ -34,12 +42,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use ui::menu::{self, Menu};
+use ui::stage::{Demo, Overlay};
+use update::State;
 use ui::{ALL, CONTENT, Id, Kind, QUIET_LIMIT, View};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
@@ -47,9 +58,10 @@ use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCSTR, PCWSTR, Result, w};
+use windows::core::{HSTRING, PCWSTR, Result, w};
 
 const TRAY: u32 = WM_APP + 2;
+const HIDE_MENU: u32 = WM_APP + 11;
 const OPEN: u32 = WM_APP + 3;
 const HIDE: u32 = WM_APP + 4;
 const FRAME: u32 = WM_APP + 5;
@@ -58,8 +70,16 @@ const FETCHED: u32 = WM_APP + 6;
 const IMPORT: u32 = WM_APP + 7;
 const PREVIEW_TIMER: usize = 1;
 const LOCK_TIMER: usize = 2;
-/// The sound of the mouse buttons.
-const MOUSE: &str = "button-mx-master-3";
+/// A key on the screen has been there long enough.
+const STAGE_TIMER: usize = 3;
+const DEMO_TIMER: usize = 4;
+/// Runs only with automatic updates.
+const UPDATE_TIMER: usize = 5;
+/// The sound of the mouse, and its parts in the order of `hook::CLICK`.
+const MOUSE: &str = "mouse-razer-orochi-v2";
+const PARTS: [&str; 6] = ["left", "right", "middle", "back", "forward", "wheel"];
+/// A knob on a keyboard, turned step by step.
+const KNOB: &[u8] = include_bytes!("../sounds/parts/volume-knob.zip");
 const CLASS: PCWSTR = w!("KhotKhot.Window");
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
 const ON: usize = 1;
@@ -81,12 +101,36 @@ pub struct App {
     surface: Option<(Tools, Canvas)>,
     dpi: f32,
     corners: Corners,
+    /// The keys on the screen, the highlight of the mouse, and their preview in the settings.
+    overlay: Option<Overlay>,
+    pointer: Option<Pointer>,
+    demo: Option<Demo>,
+    /// The open part of the page about keys on the screen, the color that is changed there, and its hue, saturation and brightness.
+    part: u32,
+    paint: usize,
+    shade: [u32; 3],
+    /// Whether the hook listens to the mouse's buttons, and to its movements.
+    hears: (bool, bool),
+    /// When automatic updates look for a new version again.
+    look_at: Instant,
+    /// The user wants the new version at once.
+    asked: bool,
+    /// The version that a message beside the tray has named.
+    told: String,
+    /// How much of the logo's animation was over when it started.
+    logo_from: f32,
+    /// What the cursor on the screen was made from. None while it is the one from Windows.
+    worn: Option<[u32; 4]>,
+    /// When the last frame of these was drawn.
+    staged: Instant,
 
     settings: Settings,
     player: Player,
     typist: Typist,
     pack: Arc<Pack>,
     mouse: Option<Arc<Pack>>,
+    knob: Pack,
+    menu: Option<Menu>,
     voices: Vec<Voice>,
     voice: usize,
     passwords: Option<PasswordWatch>,
@@ -150,10 +194,25 @@ impl App {
             surface: None,
             dpi: 96.0,
             corners: Corners::default(),
+            overlay: None,
+            pointer: None,
+            demo: None,
+            part: 0,
+            paint: 0,
+            shade: [0; 3],
+            hears: (false, false),
+            logo_from: 0.0,
+            look_at: Instant::now(),
+            asked: false,
+            told: String::new(),
+            worn: None,
+            staged: Instant::now(),
             player: Player::start()?,
             typist: Typist::default(),
             pack: Arc::new(pack),
             mouse: None,
+            knob: Pack::read("volume-knob", KNOB).expect("the knob is inside the app"),
+            menu: None,
             voices,
             voice,
             passwords: None,
@@ -189,6 +248,8 @@ impl App {
         for choice in &CHOICES {
             app.apply(choice.flag);
         }
+        app.restage();
+        app.time_updates();
         Ok(app)
     }
 
@@ -223,25 +284,53 @@ impl App {
     }
 
     fn typed(&mut self, scan: u16, down: bool, time: u32) {
-        let silent = self.silent() || front::in_password();
+        let silent = self.silent() || (self.settings.get(Flag::Passwords) && front::in_password());
+        self.play_key(scan, down, time, silent);
+        self.stroke(scan, down);
+        self.try_key(scan, down);
+    }
+
+    fn play_key(&mut self, scan: u16, down: bool, time: u32, silent: bool) {
+        if let keys::VOLUME_UP | keys::VOLUME_DOWN = scan {
+            // Each step presses and releases at once, and a held volume key goes on like a knob.
+            if down && !silent {
+                let part = if scan == keys::VOLUME_UP { "up" } else { "down" };
+                self.strike(&self.knob, Some(part), scan, keys::position(scan), true);
+            }
+            return;
+        }
         if let Some(pack) = self.typist.key(scan, down, time, (!silent).then_some(&self.pack)) {
             self.sound(&pack, scan, down);
         }
-        // Typing in other apps is never shown.
+        // The drawn keyboard does not follow typing in other apps.
         if self.in_front || !down {
             self.show(scan, down);
         }
     }
 
-    /// Plays a mouse button. This window's own controls stay silent, because some of them play samples.
+    /// Plays a mouse button or a step of the wheel. The app's own controls stay silent, because some of them play samples.
     fn clicked(&mut self, button: u16, down: bool, at: POINT) {
-        let own = unsafe { GetAncestor(WindowFromPoint(at), GA_ROOT) } == self.window;
-        if self.silent() || own {
+        let window = unsafe { GetAncestor(WindowFromPoint(at), GA_ROOT) };
+        if let Some(pointer) = &mut self.pointer {
+            pointer.press(button, down, &self.settings.dials);
+            let _ = self.frames.send(());
+        }
+        if window == self.window || self.is_menu(window) {
+            return;
+        }
+        if self.settings.dials.on(Dial::Clicks) {
+            self.stroke(strokes::MOUSE + button, down);
+        }
+        // Both ways of the wheel sound the same.
+        let button = button.min(5);
+        if self.silent() {
             return;
         }
         let (left, width) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN)) };
         let place = (2.0 * (at.x - left) as f32 / width.max(1) as f32 - 1.0).clamp(-1.0, 1.0);
-        self.strike(self.mouse.as_ref().unwrap_or(&self.pack), None, button, place, down);
+        if let Some(mouse) = &self.mouse {
+            self.strike(mouse, PARTS.get(button as usize).copied(), button, place, down);
+        }
     }
 
     fn sound(&self, pack: &Pack, scan: u16, down: bool) {
@@ -253,8 +342,10 @@ impl App {
         if !down && !self.settings.get(Flag::Release) {
             return;
         }
+        // Steps follow each other quickly, so they never repeat one recording. They are softer than keys and buttons.
+        let step = matches!(name, Some("wheel" | "up" | "down"));
         let vary = self.settings.get(Flag::Vary);
-        let chance = if vary { RandomState::new().hash_one(scan) } else { scan as u64 };
+        let chance = if vary || step { RandomState::new().hash_one(scan) } else { scan as u64 };
         let key = pack.find(name);
         // Some packs have release sounds for only a part of the keys, or for none.
         let up = || if key.up.is_empty() { &pack.find(None).up } else { &key.up };
@@ -262,8 +353,9 @@ impl App {
         if clips.is_empty() {
             return;
         }
-        // A release follows the loudness of its press.
-        let press = &key.down[chance as usize % key.down.len()];
+        // A release follows the loudness of its press, and a step that of its pack's usual sound.
+        let model = if step { &pack.find(None).down } else { &key.down };
+        let press = &model[chance as usize % model.len()];
         self.player.play(Note {
             clip: clips[chance as usize % clips.len()].clone(),
             gain: if down { 1.0 } else { 0.75 } * if self.settings.get(Flag::Even) { pack.gain(press) } else { 1.0 },
@@ -321,6 +413,89 @@ impl App {
             self.pressed.clear();
             self.refresh();
         }
+    }
+
+    // New versions
+
+    /// After an update, the window comes back where it was.
+    fn show_about(&mut self) {
+        self.go(View::Settings);
+        self.activate(Id::Tab(ui::ABOUT));
+    }
+
+    fn time_updates(&self) {
+        unsafe {
+            if self.settings.updates {
+                SetTimer(self.window, UPDATE_TIMER, update::TICK, None);
+            } else {
+                let _ = KillTimer(self.window, UPDATE_TIMER);
+            }
+        }
+    }
+
+    /// With automatic updates: looks once a day, and restarts into a new version while nobody notices. True when the app should end for that.
+    fn update_tick(&mut self) -> bool {
+        if matches!(update::state(), State::Ready(_)) {
+            let quietly = self.surface.is_none() && hook::locked() == 0 && update::is_away();
+            if quietly {
+                update::restart_later(true);
+            }
+            return quietly;
+        }
+        if Instant::now() >= self.look_at {
+            self.look_at = Instant::now() + Duration::from_secs(24 * 60 * 60);
+            update::look(self.window);
+        }
+        false
+    }
+
+    /// Goes on after a step of an update. True when the app should end, so that the new version can start.
+    fn update_changed(&mut self) -> bool {
+        self.refresh();
+        if self.view == View::Settings {
+            // For screen readers.
+            self.notice = Some(ui::update_text());
+        }
+        match update::state() {
+            State::Found(release) if update::OWN && self.settings.updates && !self.in_front && self.told != release.version => {
+                self.tell(&format!("KhotKhot {} is out. Find it under Settings > About.", release.version));
+                self.told = release.version;
+            }
+            State::Found(_) if self.settings.updates => update::install(self.window),
+            State::Ready(_) if self.asked => {
+                update::restart_later(false);
+                return true;
+            }
+            State::Failed(_) => {
+                self.asked = false;
+                self.look_at = Instant::now() + Duration::from_secs(60 * 60);
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// The button about new versions.
+    fn update(&mut self) {
+        match update::state() {
+            State::Found(_) if update::OWN => self.browse(update::PAGE),
+            State::Failed(update::LOCKED) => self.browse(update::PAGE),
+            State::Found(_) => {
+                self.asked = true;
+                update::install(self.window);
+            }
+            State::Ready(_) => {
+                self.asked = true;
+                // Posted, because the app cannot end while it is in use.
+                let _ = unsafe { PostMessageW(self.window, update::CHANGED, WPARAM(0), LPARAM(0)) };
+            }
+            State::Looking | State::Bringing(_) => {}
+            State::Rest | State::Newest | State::Failed(_) => update::look(self.window),
+        }
+    }
+
+    fn browse(&self, address: &str) {
+        unsafe { ShellExecuteW(None, None, &HSTRING::from(address), None, None, SW_SHOWNORMAL) };
     }
 
     // Sounds from outside the app
@@ -433,6 +608,7 @@ impl App {
         self.player.controls.volume.store(volume, Relaxed);
         self.redraw(ui::VOLUME_ZONE);
         self.announce();
+        self.refresh_menu();
     }
 
     fn set_slider(&mut self, id: Id, value: u32) {
@@ -441,6 +617,8 @@ impl App {
                 self.settings.tint = value.clamp(LEAST_TINT, 100);
                 self.refresh();
             }
+            Id::Dial(dial) => self.set_dial(dial, value),
+            Id::Shade(i) => self.set_shade(i, value),
             Id::Corners => {
                 self.settings.corners = value.min(corners::LARGEST);
                 self.round_corners();
@@ -457,7 +635,17 @@ impl App {
     }
 
     fn nudge(&mut self, id: Id, by: i32) {
+        let mut by = by;
+        // These have ranges of many sizes. Home and End go all the way.
+        if let (Id::Dial(dial), 1..200) = (id, by.abs()) {
+            let (least, most) = dials::range(dial);
+            by = by.signum() * ((most - least) / 40).max(1) as i32;
+        } else if matches!(id, Id::Dial(_) | Id::Shade(_)) && by.abs() >= 200 {
+            by *= 5;
+        }
         let value = match id {
+            Id::Dial(dial) => self.settings.dials.get(dial),
+            Id::Shade(i) => self.shade[i],
             Id::Tint => self.settings.tint,
             Id::Corners => self.settings.corners,
             _ => self.settings.volume,
@@ -566,9 +754,9 @@ impl App {
             Flag::Stereo => self.player.controls.stereo.store(on, Relaxed),
             Flag::Room => self.player.controls.room.store(on, Relaxed),
             Flag::Ding => self.mute_ding(on && !self.settings.paused),
-            Flag::Passwords => self.passwords = on.then(PasswordWatch::start),
+            Flag::Passwords => self.restage(),
             Flag::Shortcut => unsafe {
-                for id in 1..=3 {
+                for id in 1..=4 {
                     let _ = UnregisterHotKey(self.window, id);
                 }
                 // Another app may own the shortcut already.
@@ -577,12 +765,13 @@ impl App {
                 if on {
                     let _ = RegisterHotKey(self.window, 2, keys, VK_PRIOR.0 as u32);
                     let _ = RegisterHotKey(self.window, 3, keys, VK_NEXT.0 as u32);
+                    let _ = RegisterHotKey(self.window, 4, keys, 'V' as u32);
                 }
             },
             Flag::Mouse => {
                 let find = || self.voices.iter().find(|voice| voice.id == MOUSE)?.load();
                 self.mouse = on.then(find).flatten().map(Arc::new);
-                hook::hear_mouse(on);
+                self.restage();
             }
             Flag::Headphones => watch::want(self.window, watch::SPEAKERS, on),
             Flag::Calls => watch::want(self.window, watch::CALL, on),
@@ -651,6 +840,12 @@ impl App {
         self.notice = None;
         match id {
             Id::Power => self.set_paused(!self.settings.paused),
+            Id::Logo => {
+                self.play_logo(ui::LOGO_AGAIN);
+                // "Khot, khot", at the same moments.
+                let k = keys::scan("k");
+                self.play_steps(self.voice, vec![(k, true, 90), (k, false, 290), (k, true, 90), (k, false, 60)]);
+            }
             Id::Page => {
                 self.stop_preview();
                 self.go(if self.view == View::Settings { View::Keys } else { View::Settings });
@@ -665,9 +860,50 @@ impl App {
             Id::Kind(kind) if kind != self.kind => self.show_kind(kind),
             Id::Tab(tab) if tab != self.tab => {
                 self.tab = tab;
+                // Each page has a preview of its own.
+                self.demo = None;
+                self.part = 0;
+                self.take_shade();
                 self.motion.get_mut().reset(Part::Fresh, Id::Page.code(), 0.0);
             }
             Id::Kind(_) | Id::Tab(_) => {}
+            Id::Part(part) => {
+                self.part = part;
+                self.take_shade();
+                self.show_paint();
+            }
+            Id::Paint(paint) => {
+                self.paint = paint;
+                self.take_shade();
+                self.show_paint();
+                self.flash(paint);
+            }
+            Id::Turn(dial) => {
+                self.set_dial(dial, !self.settings.dials.on(dial) as u32);
+                self.settings.save();
+                if !matches!(dial, Dial::Shown | Dial::Panel | Dial::Cursor | Dial::Everywhere) {
+                    self.replay(dial);
+                }
+            }
+            Id::Choice(dial, value) => {
+                self.set_dial(dial, value);
+                self.settings.save();
+                self.take_shade();
+                if matches!(dial, Dial::Motion | Dial::From | Dial::To | Dial::Tap | Dial::Arrange | Dial::Case) {
+                    self.replay(dial);
+                }
+            }
+            Id::Replay => self.replay(if self.tab == ui::POINTER { Dial::Pointer } else { Dial::Shown }),
+            Id::Screen => {
+                self.next_screen();
+                self.settings.save();
+            }
+            Id::Reset => {
+                self.settings.dials.reset(self.tab == ui::POINTER);
+                self.settings.save();
+                self.take_shade();
+                self.restage();
+            }
             Id::Star(i) => {
                 let id = &self.voices[i].id;
                 if self.is_favorite(i) {
@@ -687,7 +923,8 @@ impl App {
                 let _ = PostMessageW(self.window, IMPORT, WPARAM(0), LPARAM(0));
             },
             Id::Forget(i) => self.forget(i),
-            Id::Volume | Id::Tint | Id::Corners | Id::Scroll => {}
+            Id::Volume | Id::Tint | Id::Corners | Id::Scroll | Id::Open | Id::Quit => {}
+            Id::Dial(_) | Id::Shade(_) | Id::Square | Id::Spot => {}
             Id::Backdrop(backdrop) => {
                 self.settings.backdrop = backdrop;
                 self.settings.save();
@@ -696,9 +933,17 @@ impl App {
             Id::Transparency => unsafe {
                 ShellExecuteW(None, None, w!("ms-settings:personalization-colors"), None, None, SW_SHOWNORMAL);
             },
-            Id::Link(i) => unsafe {
-                ShellExecuteW(None, None, &HSTRING::from(ui::LINKS[i].1), None, None, SW_SHOWNORMAL);
-            },
+            Id::Link(i) => self.browse(ui::LINKS[i].1),
+            Id::Update => self.update(),
+            Id::Updates(on) => {
+                self.settings.updates = on;
+                self.settings.save();
+                self.look_at = Instant::now();
+                self.time_updates();
+                if on {
+                    self.update_tick();
+                }
+            }
             // Posted, because these come back to this window.
             Id::Minimize => unsafe {
                 let _ = PostMessageW(self.window, WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
@@ -728,6 +973,7 @@ impl App {
         if self.focus.is_some_and(|focus| !self.items().iter().any(|item| item.id == focus)) {
             self.focus = Some(if self.view == View::Settings { Id::Page } else { Id::Voice });
         }
+        self.want_demo();
         self.refresh();
     }
 
@@ -738,7 +984,7 @@ impl App {
         let target = self.item_at(x, y);
         self.active = target;
         match target {
-            Some(id @ (Id::Volume | Id::Tint | Id::Corners)) => return self.set_slider(id, ui::slider_at(id, x)),
+            Some(id) if id.is_dragged() => return self.drag(id, x, y),
             Some(Id::Scroll) => {
                 // A press beside the thumb brings its middle to the mouse.
                 let thumb = self.thumb(self.offset).unwrap_or(CONTENT);
@@ -755,8 +1001,8 @@ impl App {
     }
 
     fn mouse_move(&mut self, x: f32, y: f32) {
-        if let Some(id @ (Id::Volume | Id::Tint | Id::Corners)) = self.active {
-            return self.set_slider(id, ui::slider_at(id, x));
+        if let Some(id) = self.active.filter(|id| id.is_dragged()) {
+            return self.drag(id, x, y);
         }
         if self.active == Some(Id::Scroll) {
             return self.drag_thumb(y);
@@ -764,8 +1010,21 @@ impl App {
         self.set_hover(self.item_at(x, y).or_else(|| self.slider_near(x, y)));
     }
 
+    /// Plays the logo in the title once, from the beginning or from its first press.
+    fn play_logo(&mut self, from: f32) {
+        self.logo_from = from;
+        self.motion.get_mut().reset(Part::Logo, Id::Logo.code(), 1.0 - (1.0 - from).powi(3));
+        self.refresh();
+    }
+
     fn set_hover(&mut self, hover: Option<Id>) {
         if hover != self.hover {
+            if hover == Some(Id::Logo) && self.motion.borrow().value(Part::Logo, Id::Logo.code()) >= 1.0 {
+                self.play_logo(ui::LOGO_AGAIN);
+            }
+            if let Some(Id::Paint(paint)) = hover {
+                self.flash(paint);
+            }
             let before = std::mem::replace(&mut self.hover, hover);
             for item in self.items().iter().filter(|item| Some(item.id) == before || Some(item.id) == hover) {
                 self.redraw(item.area);
@@ -781,7 +1040,13 @@ impl App {
                 self.sound(&self.pack, scan, false);
                 self.show(scan, false);
             }
-            Id::Volume | Id::Tint | Id::Corners => self.settings.save(),
+            _ if active.is_dragged() => {
+                self.settings.save();
+                self.restage();
+                if let Id::Dial(dial @ (Dial::Speed | Dial::Force | Dial::Keys)) = active {
+                    self.replay(if dial == Dial::Keys { Dial::Words } else { dial });
+                }
+            }
             _ if at.and_then(|(x, y)| self.item_at(x, y)) == Some(active) => self.activate(active),
             _ => self.refresh(),
         }
@@ -795,7 +1060,7 @@ impl App {
             VK_TAB if !alt => {
                 // One stop for all tabs and one for all sounds. The arrow keys move inside them.
                 let stop = |item: &ui::Item| match (item.id, item.kind) {
-                    (Id::Key(_) | Id::Minimize | Id::Close, _) => false,
+                    (Id::Key(_) | Id::Minimize | Id::Close | Id::Square | Id::Spot, _) => false,
                     (Id::Row(i) | Id::Listen(i) | Id::Star(i) | Id::Forget(i), _) if self.view == View::Sounds => i == self.highlight,
                     (_, Kind::Tab(chosen)) => chosen,
                     _ => true,
@@ -814,10 +1079,16 @@ impl App {
                     _ => {}
                 }
             }
-            VK_UP | VK_DOWN if matches!(self.focus, Some(Id::Kind(_) | Id::Tab(_))) => {
-                let tabs: Vec<Id> = self.items().iter().filter(|item| matches!(item.kind, Kind::Tab(_))).map(|item| item.id).collect();
+            VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT if matches!(self.focus, Some(Id::Kind(_) | Id::Tab(_) | Id::Part(_))) => {
+                // Parts are beside each other, and the others below each other.
+                let parts = matches!(self.focus, Some(Id::Part(_)));
+                if parts == matches!(key, VK_UP | VK_DOWN) {
+                    return false;
+                }
+                let fits = |item: &&ui::Item| matches!(item.kind, Kind::Tab(_)) && matches!(item.id, Id::Part(_)) == parts;
+                let tabs: Vec<Id> = self.items().iter().filter(fits).map(|item| item.id).collect();
                 let at = tabs.iter().position(|id| Some(*id) == self.focus).unwrap_or(0);
-                let next = tabs[at.saturating_add_signed(if key == VK_UP { -1 } else { 1 }).min(tabs.len() - 1)];
+                let next = tabs[at.saturating_add_signed(if matches!(key, VK_UP | VK_LEFT) { -1 } else { 1 }).min(tabs.len() - 1)];
                 self.focus = Some(next);
                 self.activate(next);
             }
@@ -836,7 +1107,7 @@ impl App {
                 None => return false,
             },
             _ => {
-                let Some(id @ (Id::Volume | Id::Tint | Id::Corners)) = self.focus else { return false };
+                let Some(id) = self.focus.filter(|id| id.is_slider()) else { return false };
                 self.nudge(id, match key {
                     VK_LEFT | VK_DOWN => -5,
                     VK_RIGHT | VK_UP => 5,
@@ -866,7 +1137,7 @@ impl App {
             access::RAISE => self.nudge(id, 5),
             access::LOWER => self.nudge(id, -5),
             value => {
-                self.set_slider(id, value.clamp(0, 200) as u32);
+                self.set_slider(id, value.max(0) as u32);
                 self.settings.save();
             }
         }
@@ -874,6 +1145,7 @@ impl App {
 
     fn app_came_forward(&mut self, window: HWND) {
         self.corners.raise();
+        self.raise_stage();
         let Some(app) = front::app_of(window) else { return };
         let own = app == front::app_of(self.window).unwrap_or_default();
         if !own && !front::is_shell(&app) {
@@ -907,6 +1179,7 @@ impl App {
     fn refresh(&mut self) {
         self.redraw(draw::rect(0.0, -ui::TOP, ui::WIDTH, ui::HEIGHT + ui::TOP));
         self.announce();
+        self.refresh_menu();
     }
 
     fn announce(&mut self) {
@@ -967,6 +1240,7 @@ impl App {
         (self.view, self.from) = (View::Keys, View::Keys);
         (self.focus, self.hover, self.active) = (None, None, None);
         self.surface = None;
+        self.want_demo();
         // A sound that arrives later stays silent.
         (self.fetching, self.notice) = (None, None);
     }
@@ -1087,61 +1361,10 @@ fn open(window: HWND) {
                 let y = work.top + (work.bottom - work.top - height) / 2;
                 let _ = SetWindowPos(window, None, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            with(|app| app.play_logo(0.0));
         }
         let _ = ShowWindow(window, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(window);
-    }
-}
-
-fn menu(window: HWND) {
-    let Some((on, dark, shortcut)) = with(|app| (!app.settings.paused, app.theme.dark, app.shortcut_ready)) else { return };
-    unsafe {
-        color_menus(dark);
-        let Ok(menu) = CreatePopupMenu() else { return };
-        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Open KhotKhot"));
-        let _ = AppendMenuW(menu, MF_STRING, 2, w!("Settings"));
-        let sounds = if shortcut { w!("Typing sounds\tAlt+Shift+K") } else { w!("Typing sounds") };
-        let _ = AppendMenuW(menu, if on { MF_CHECKED } else { MF_STRING }, 3, sounds);
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-        let _ = AppendMenuW(menu, MF_STRING, 4, w!("Quit"));
-        let _ = SetMenuDefaultItem(menu, 1, 0);
-        let mut cursor = POINT::default();
-        let _ = GetCursorPos(&mut cursor);
-        // Without this, the menu stays open after a click elsewhere.
-        let _ = SetForegroundWindow(window);
-        let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, 0, window, None);
-        let _ = DestroyMenu(menu);
-        match choice.0 {
-            1 => open(window),
-            2 => {
-                with(|app| app.go(View::Settings));
-                open(window);
-                with(App::refresh);
-            }
-            3 => {
-                with(|app| app.set_paused(!app.settings.paused));
-            }
-            4 => {
-                let _ = DestroyWindow(window);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Windows has no documented way to darken a menu. These two functions have been stable since 2019.
-fn color_menus(dark: bool) {
-    unsafe {
-        let Ok(library) = LoadLibraryW(w!("uxtheme.dll")) else { return };
-        if let Some(set) = GetProcAddress(library, PCSTR(135 as _)) {
-            const FORCE_DARK: i32 = 2;
-            const FORCE_LIGHT: i32 = 3;
-            let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
-            set(if dark { FORCE_DARK } else { FORCE_LIGHT });
-        }
-        if let Some(flush) = GetProcAddress(library, PCSTR(136 as _)) {
-            flush();
-        }
     }
 }
 
@@ -1178,11 +1401,32 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 with(|app| match wparam.0 {
                     2 => app.switch(-1),
                     3 => app.switch(1),
+                    4 => app.activate(Id::Turn(Dial::Shown)),
                     _ => app.set_paused(!app.settings.paused),
                 });
             }
             WM_TIMER if wparam.0 == LOCK_TIMER => {
                 with(|app| if hook::locked() > 0 { app.refresh() } else { app.lock(false) });
+            }
+            WM_TIMER if wparam.0 == UPDATE_TIMER => {
+                if with(App::update_tick) == Some(true) {
+                    let _ = DestroyWindow(window);
+                }
+            }
+            update::CHANGED => {
+                if with(App::update_changed) == Some(true) {
+                    let _ = DestroyWindow(window);
+                }
+            }
+            WM_TIMER if wparam.0 == DEMO_TIMER => {
+                with(App::play_demo);
+            }
+            WM_TIMER if wparam.0 == STAGE_TIMER => {
+                with(App::stage_frame);
+            }
+            hook::MOVE => {
+                hook::seen_move();
+                with(|app| app.pointer.iter().for_each(Pointer::follow));
             }
             WM_TIMER if wparam.0 == PREVIEW_TIMER => {
                 with(App::next_step);
@@ -1192,6 +1436,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                     let areas = app.motion.get_mut().step(Instant::now());
                     areas.into_iter().for_each(|area| app.redraw(area));
                     app.round_corners();
+                    app.stage_frame();
                 });
                 // Paint now, because input could otherwise hold the frame back.
                 let _ = UpdateWindow(window);
@@ -1304,10 +1549,19 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 with(|app| {
                     app.corners.clear();
                     app.round_corners();
+                    // Windows loads its own cursors again.
+                    app.worn = None;
+                    app.wear();
                 });
             }
             WM_SETTINGCHANGE => {
-                with(|app| app.apply_theme());
+                with(|app| {
+                    app.apply_theme();
+                    if wparam.0 == SPI_SETCURSORS.0 as usize {
+                        app.worn = None;
+                        app.wear();
+                    }
+                });
             }
             WM_DPICHANGED => {
                 let suggested = *(lparam.0 as *const RECT);
@@ -1347,13 +1601,16 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             }
             TRAY => match lparam.0 as u32 {
                 WM_LBUTTONUP => open(window),
-                WM_RBUTTONUP => menu(window),
+                WM_RBUTTONUP => menu::show(),
                 _ => {}
             },
             WM_DESTROY => {
                 with(|app| {
                     app.mute_ding(false);
                     app.tray(NIM_DELETE);
+                    if app.worn.is_some() {
+                        cursor::take_off();
+                    }
                 });
                 // Release the drawing surface while its window still exists.
                 drop(APP.take());
@@ -1389,13 +1646,14 @@ fn create_window() -> Result<HWND> {
 
 fn main() -> Result<()> {
     unsafe {
-        let _first = CreateMutexW(None, false, w!("KhotKhot.Running"))?;
+        let first = CreateMutexW(None, false, w!("KhotKhot.Running"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // Bring the running copy forward instead.
             let _ = AllowSetForegroundWindow(ASFW_ANY);
             return PostMessageW(FindWindowW(CLASS, None)?, OPEN, WPARAM(0), LPARAM(0));
         }
         settings::adopt();
+        update::clean();
         let window = create_window()?;
         let app = App::new(window)?;
         app.tray(NIM_ADD);
@@ -1408,14 +1666,24 @@ fn main() -> Result<()> {
         SetWinEventHook(event, event, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         with(|app| app.app_came_forward(GetForegroundWindow()));
 
-        if !std::env::args().any(|argument| argument == "--tray") {
+        let started = |how: &str| std::env::args().any(|argument| argument == how);
+        if !started("--tray") {
             open(window);
+        }
+        if started("--about") {
+            with(App::show_about);
+        }
+        if started("--updated") {
+            with(|app| app.tell(concat!("KhotKhot is now version ", env!("CARGO_PKG_VERSION"), ".")));
         }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        // The new version would otherwise only bring this one forward.
+        let _ = CloseHandle(first);
+        update::restart();
         Ok(())
     }
 }
@@ -1423,12 +1691,16 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::FAVORITES;
 
     /// Without the user's own sounds, which another test adds and removes.
     fn app() -> App {
         let mut app = App::new(create_window().unwrap()).unwrap();
         app.mute_ding(false);
         app.voices.retain(|voice| voice.kind != MINE);
+        // Another test may just have saved a sound of its own as the chosen one.
+        app.voice = app.voice.min(app.voices.len() - 1);
+        app.highlight = app.voice;
         app
     }
 
@@ -1438,10 +1710,90 @@ mod tests {
         app.settings.set(Flag::Mouse, true);
         app.apply(Flag::Mouse);
         let mouse = app.mouse.take().unwrap();
-        assert!(!mouse.find(None).down.is_empty() && !mouse.find(None).up.is_empty());
+        let first = |part| mouse.find(Some(part)).down[0].samples.clone();
+        // Only the left button uses the sound for all other keys.
+        assert!(PARTS[1..].iter().all(|part| first(part) != first("left")));
+        assert!(PARTS[..5].iter().all(|part| !mouse.find(Some(part)).up.is_empty()));
         app.settings.set(Flag::Mouse, false);
         app.apply(Flag::Mouse);
         assert!(app.mouse.is_none());
+    }
+
+    #[test]
+    fn the_tray_menu_answers_to_keys_and_the_mouse() {
+        let mut app = app();
+        app.settings.favorites = vec![app.voices[0].id.clone()];
+        app.settings.volume = 50;
+        app.open_menu(POINT { x: 300, y: 300 }).unwrap();
+        let mut press = |key| app.menu_key(key, false);
+        // Past the switch and the volume, to the favorites.
+        assert_eq!([VK_DOWN, VK_DOWN, VK_RIGHT, VK_DOWN].map(&mut press), [None; 4]);
+        assert_eq!(app.settings.volume, 55);
+        assert_eq!(app.menu_state(), (Some(Id::Kind(FAVORITES)), None));
+        app.menu_key(VK_RIGHT, false);
+        assert_eq!(app.menu_state(), (Some(Id::Row(0)), Some(FAVORITES)));
+        // Back, and on to the types, which show their sounds at once.
+        let used = app.voices[app.voice].kind;
+        app.menu_key(VK_LEFT, false);
+        app.menu_key(VK_DOWN, false);
+        assert_eq!(app.menu_state(), (Some(Id::Voice), None));
+        app.menu_key(VK_RIGHT, false);
+        assert_eq!(app.menu_state(), (Some(Id::Kind(used)), Some(used)));
+        app.menu_key(VK_HOME, false);
+        assert_eq!(app.menu_state(), (Some(Id::Kind(0)), Some(0)));
+        app.menu_key(VK_RIGHT, false);
+        assert!(matches!(app.menu_state().0, Some(Id::Row(i)) if app.voices[i].kind == 0));
+        // One column at a time on the way back.
+        app.menu_key(VK_LEFT, false);
+        assert_eq!(app.menu_state(), (Some(Id::Kind(0)), Some(0)));
+        app.menu_key(VK_ESCAPE, false);
+        assert_eq!(app.menu_state(), (Some(Id::Voice), None));
+        // Choices that close the menu are handed back.
+        app.menu_key(VK_END, false);
+        assert_eq!(app.menu_key(VK_RETURN, false), Some(Id::Quit));
+
+        // A type under the mouse opens its sounds after a moment, and the sound that is clicked is used.
+        app.menu = None;
+        app.open_menu(POINT { x: 300, y: 300 }).unwrap();
+        APP.set(Some(app));
+        let state = || with(|app| app.menu_state()).unwrap();
+        let rest = |id| {
+            with(|app| app.menu_mouse(app.menu_place(id))).unwrap();
+            assert_eq!(state().0, Some(id));
+            let (before, end) = (state().1, Instant::now() + std::time::Duration::from_secs(5));
+            let mut message = MSG::default();
+            while state().1 == before && Instant::now() < end {
+                if unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    unsafe { DispatchMessageW(&message) };
+                }
+            }
+            state().1
+        };
+        assert_eq!(rest(Id::Voice), Some(used));
+        assert_eq!(rest(Id::Kind(2)), Some(2));
+        assert_eq!(rest(Id::Kind(FAVORITES)), Some(FAVORITES));
+        assert_eq!(rest(Id::Voice), Some(used));
+        assert_eq!(rest(Id::Kind(2)), Some(2));
+        with(|app| {
+            let voice = (0..app.voices.len()).find(|&i| app.voices[i].kind == 2 && i != app.voice).unwrap();
+            let at = app.menu_place(Id::Row(voice));
+            app.menu_press(at);
+            assert_eq!(app.menu_release(at), None);
+            assert_eq!(app.voice, voice);
+            let at = app.menu_place(Id::Page);
+            app.menu_press(at);
+            assert_eq!(app.menu_release(at), Some(Id::Page));
+        });
+        drop(APP.take());
+    }
+
+    #[test]
+    fn the_volume_knob_has_its_own_steps() {
+        let knob = Pack::read("volume-knob", KNOB).unwrap();
+        let loud = |part| knob.find(Some(part)).down.iter().map(|clip| clip.samples.iter().map(|x| (*x as f64).powi(2)).sum::<f64>()).sum::<f64>();
+        let parts = ["up", "down"].map(|part| (knob.find(Some(part)).down.len(), loud(part) / 6.0 < loud("default")));
+        assert_eq!(parts, [(6, true); 2]);
+        assert!(keys::name(keys::VOLUME_UP).is_none() && keys::name(keys::VOLUME_DOWN).is_none());
     }
 
     #[test]
@@ -1548,8 +1900,11 @@ mod tests {
         app.settings.quiet = (0..QUIET_LIMIT).map(|i| format!("app{i}.exe")).collect();
         (app.settings.backdrop, app.glass) = (1, true);
         let pages = (0..=ALL).map(|kind| (View::Sounds, kind)).chain((0..ui::TABS.len()).map(|tab| (View::Settings, tab)));
-        for (view, page) in [(View::Keys, 0)].into_iter().chain(pages) {
-            (app.view, app.offset) = (view, 0.0);
+        // The page about keys on the screen has parts of its own.
+        let parts = (1..5).map(|part| (View::Settings, ui::STROKES + part * 100)).chain([(View::Settings, ui::POINTER + 100)]);
+        for (view, page) in [(View::Keys, 0)].into_iter().chain(pages).chain(parts) {
+            (app.view, app.offset, app.part) = (view, 0.0, page as u32 / 100);
+            let page = page % 100;
             if view == View::Sounds { app.kind = page } else { app.tab = page }
             let items = app.items();
             // Everything has its own number for screen readers.
@@ -1565,6 +1920,71 @@ mod tests {
                 assert!(other.is_none(), "{:?} {:?}", item.id, other.map(|other| other.id));
             }
         }
+    }
+
+    #[test]
+    fn keys_on_the_screen_can_be_changed_and_seen() {
+        let mut app = app();
+        app.settings.dials.reset(false);
+        app.settings.dials.set(Dial::Shown, 0);
+        (app.view, app.tab, app.part) = (View::Settings, ui::STROKES, 2);
+        let k = keys::scan("k");
+        app.typed(k, true, 0);
+        assert!(app.overlay.is_none(), "nothing is shown before it is turned on");
+        let middle = |app: &App, id| {
+            let area = app.items().iter().find(|item| item.id == id).unwrap().area;
+            (area.x + area.w / 2.0, area.y + area.h / 2.0)
+        };
+        // The marker moves the keys, and shows them there for a moment.
+        let (x, y) = middle(&app, Id::Spot);
+        app.mouse_down(x, y);
+        app.mouse_move(x - 900.0, y + 900.0);
+        app.mouse_up(None);
+        assert_eq!([Dial::X, Dial::Y].map(|dial| app.settings.dials.get(dial)), [0, 1000]);
+        app.motion.get_mut().off = true;
+        app.stage_frame();
+        assert!(app.overlay.is_some());
+        app.settings.dials.set(Dial::Stay, 5);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        app.stage_frame();
+        app.stage_frame();
+        assert!(app.overlay.is_none(), "it leaves again");
+
+        app.activate(Id::Turn(Dial::Shown));
+        app.typed(k, true, 5000);
+        app.stage_frame();
+        assert!(!app.overlay.as_ref().unwrap().strokes.is_empty() && app.passwords.is_some());
+        // Where Windows asks for a PIN, nothing is shown, and what came before leaves too.
+        app.front = "pickerhost.exe".into();
+        app.typed(k, false, 5050);
+        app.typed(k, true, 5100);
+        app.stage_frame();
+        app.staged -= std::time::Duration::from_millis(20);
+        app.stage_frame();
+        assert!(app.overlay.as_ref().unwrap().strokes.is_empty());
+        app.front.clear();
+        // The first mixed color keeps the rest of the palette.
+        app.activate(Id::Part(1));
+        app.activate(Id::Choice(Dial::Palette, 10));
+        app.activate(Id::Paint(1));
+        let shade = app.shade;
+        let (x, y) = middle(&app, Id::Shade(0));
+        app.mouse_down(x, y);
+        app.mouse_up(None);
+        assert!(app.shade[0].abs_diff(180) < 3 && app.shade[1..] == shade[1..], "{:?}", app.shade);
+        assert_eq!((app.settings.dials.get(Dial::Palette), app.settings.dials.get(Dial::Behind)), (dials::CUSTOM, 0xf7f7f8));
+        app.focus = Some(Id::Shade(2));
+        app.key_down(VK_HOME, false, false);
+        assert_eq!((app.shade[2], app.settings.dials.get(Dial::Modifier)), (0, 0));
+        // The color behind the keys turns their panel on.
+        app.settings.dials.set(Dial::Panel, 0);
+        app.activate(Id::Paint(6));
+        app.set_shade(2, 50);
+        assert!(app.settings.dials.on(Dial::Panel));
+        app.activate(Id::Reset);
+        assert_eq!((app.settings.dials.get(Dial::Palette), app.settings.dials.on(Dial::Shown)), (0, true));
+        app.activate(Id::Turn(Dial::Shown));
+        assert!(app.passwords.is_none());
     }
 
     #[test]

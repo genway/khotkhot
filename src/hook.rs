@@ -1,29 +1,40 @@
 //! Hears each key before other programs do. Bangla keyboards such as Avro, and key remappers, swallow the real key and
 //! type something else in its place, often with extra Backspaces. Raw Input reports only what they typed.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
+use crate::keys;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering::Relaxed};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_PACKET};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY, VK_PACKET, VK_VOLUME_DOWN, VK_VOLUME_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Sent to the window with the scan code and whether the key went down.
 pub const KEY: u32 = WM_APP + 8;
 /// Sent to the window with twice the mouse button's number, plus 1 when it went down, and the place on the screen.
+/// The numbers are left, right, middle, back, forward, and a step of the wheel away from the hand or toward it.
 pub const CLICK: u32 = WM_APP + 10;
+/// Sent to the window after the mouse moved. No second one is sent before `seen_move`.
+pub const MOVE: u32 = WM_APP + 12;
 /// The longest time that keys stay locked.
 const LOCK_MS: u32 = 60_000;
 const RENEW: u32 = WM_APP;
 /// Programs answer a real key within this time.
 const ANSWER_MS: u32 = 500;
+/// No hand turns a wheel by two steps within this time, but a wheel that spins freely does.
+const STEP_MS: u32 = 15;
 
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When the last real key moved.
 static REAL: AtomicU32 = AtomicU32::new(0);
 static MOUSE: AtomicBool = AtomicBool::new(false);
+static FOLLOW: AtomicBool = AtomicBool::new(false);
+static MOVED: AtomicBool = AtomicBool::new(false);
+/// How far the wheel turned since its last step, and when that was.
+static TURNED: AtomicI32 = AtomicI32::new(0);
+static STEPPED: AtomicU32 = AtomicU32::new(0);
 /// When the keys unlock, or 0. The hook itself reads the time, so that nothing else can leave them locked.
 static LOCKED: AtomicU32 = AtomicU32::new(0);
 
@@ -56,10 +67,15 @@ pub fn renew() {
     let _ = unsafe { PostThreadMessageW(THREAD.load(Relaxed), RENEW, WPARAM(0), LPARAM(0)) };
 }
 
-/// Starts or stops listening to the mouse buttons.
-pub fn hear_mouse(on: bool) {
-    MOUSE.store(on, Relaxed);
+/// Starts or stops listening to the mouse buttons and the wheel, and to movements with `follow`.
+pub fn hear_mouse(on: bool, follow: bool) {
+    FOLLOW.store(follow, Relaxed);
+    MOUSE.store(on || follow, Relaxed);
     renew();
+}
+
+pub fn seen_move() {
+    MOVED.store(false, Relaxed);
 }
 
 /// Holds back every key for a while, so that the keyboard can be wiped.
@@ -81,6 +97,11 @@ fn left(until: u32, now: u32) -> u32 {
 
 unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
+        if code != HC_ACTION as i32 {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+        let mouse = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+        let detail = (mouse.mouseData >> 16) as u16;
         let button = match wparam.0 as u32 {
             WM_LBUTTONUP => 0,
             WM_LBUTTONDOWN => 1,
@@ -88,15 +109,34 @@ unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) ->
             WM_RBUTTONDOWN => 3,
             WM_MBUTTONUP => 4,
             WM_MBUTTONDOWN => 5,
+            WM_XBUTTONUP if detail == XBUTTON1 => 6,
+            WM_XBUTTONDOWN if detail == XBUTTON1 => 7,
+            WM_XBUTTONUP if detail == XBUTTON2 => 8,
+            WM_XBUTTONDOWN if detail == XBUTTON2 => 9,
+            WM_MOUSEWHEEL if step(detail as i16 as i32, mouse.time) => if detail as i16 > 0 { 11 } else { 13 },
+            WM_MOUSEMOVE if FOLLOW.load(Relaxed) && !MOVED.swap(true, Relaxed) => {
+                let _ = PostMessageW(HWND(WINDOW.load(Relaxed) as _), MOVE, WPARAM(0), LPARAM(0));
+                return CallNextHookEx(None, code, wparam, lparam);
+            }
             _ => return CallNextHookEx(None, code, wparam, lparam),
         };
-        if code == HC_ACTION as i32 {
-            let at = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
-            let place = at.x as u32 as isize | (at.y as isize) << 32;
-            let _ = PostMessageW(HWND(WINDOW.load(Relaxed) as _), CLICK, WPARAM(button), LPARAM(place));
-        }
+        let place = mouse.pt.x as u32 as isize | (mouse.pt.y as isize) << 32;
+        let _ = PostMessageW(HWND(WINDOW.load(Relaxed) as _), CLICK, WPARAM(button), LPARAM(place));
         CallNextHookEx(None, code, wparam, lparam)
     }
+}
+
+/// Whether the wheel came to its next step. Touchpads and fine wheels send small parts of one.
+fn step(delta: i32, now: u32) -> bool {
+    let before = TURNED.load(Relaxed);
+    // A turn the other way starts again.
+    let turned = if before.signum() == -delta.signum() { delta } else { before + delta };
+    TURNED.store(turned % WHEEL_DELTA as i32, Relaxed);
+    let heard = turned.unsigned_abs() >= WHEEL_DELTA && now.wrapping_sub(STEPPED.load(Relaxed)) >= STEP_MS;
+    if heard {
+        STEPPED.store(now, Relaxed);
+    }
+    heard
 }
 
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -112,8 +152,10 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             if !typed {
                 REAL.store(now, Relaxed);
             }
-            if !typed || now.wrapping_sub(REAL.load(Relaxed)) > ANSWER_MS {
-                if typed {
+            // Windows itself types the steps of a knob, and they answer no key.
+            let knob = [VK_VOLUME_DOWN, VK_VOLUME_UP].iter().any(|step| step.0 as u32 == key.vkCode);
+            if !typed || knob || now.wrapping_sub(REAL.load(Relaxed)) > ANSWER_MS {
+                if typed && !knob {
                     // Perhaps the real key was swallowed before this hook.
                     renew();
                 }
@@ -129,6 +171,13 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
 
 /// The scan code of a key, with bit 8 for extended keys, and whether it went down. None for what is not a key.
 fn read(key: &KBDLLHOOKSTRUCT) -> Option<(u16, bool)> {
+    // Knobs often omit the scan code, or the mark of an extended key, and would then pass for a letter.
+    let down = !key.flags.contains(LLKHF_UP);
+    match VIRTUAL_KEY(key.vkCode as u16) {
+        VK_VOLUME_DOWN => return Some((keys::VOLUME_DOWN, down)),
+        VK_VOLUME_UP => return Some((keys::VOLUME_UP, down)),
+        _ => {}
+    }
     // Text without keys, filler codes, and the extra Ctrl and Shift that Windows adds to AltGr and the arrows.
     if key.vkCode == VK_PACKET.0 as u32 || key.vkCode == 255 || key.scanCode > 0xFF {
         return None;
@@ -137,7 +186,7 @@ fn read(key: &KBDLLHOOKSTRUCT) -> Option<(u16, bool)> {
     let scan = if key.scanCode != 0 { key.scanCode } else { unsafe { MapVirtualKeyW(key.vkCode, MAPVK_VK_TO_VSC) } } as u16;
     // Hooks mark the right Shift as extended, unlike the keyboard.
     let extended = key.flags.contains(LLKHF_EXTENDED) && scan != 0x36;
-    Some((scan | (extended as u16) << 8, !key.flags.contains(LLKHF_UP)))
+    Some((scan | (extended as u16) << 8, down))
 }
 
 #[cfg(test)]
@@ -158,6 +207,19 @@ mod tests {
         unsafe { on_mouse(0, WPARAM(WM_RBUTTONDOWN as usize), LPARAM(&at as *const _ as isize)) };
         let (message, button, place) = next().unwrap();
         assert_eq!((message, button, place as i32, (place >> 32) as i32), (CLICK, 3, -1200, 40));
+
+        let mouse = |message, detail: i16, time| {
+            let event = MSLLHOOKSTRUCT { mouseData: (detail as u16 as u32) << 16, time, ..Default::default() };
+            unsafe { on_mouse(0, WPARAM(message as usize), LPARAM(&event as *const _ as isize)) };
+            next().map(|(_, button, _)| button)
+        };
+        let sides = [(WM_XBUTTONDOWN, 1), (WM_XBUTTONUP, 1), (WM_XBUTTONDOWN, 2), (WM_XBUTTONUP, 2), (WM_XBUTTONUP, 3)];
+        assert_eq!(sides.map(|(message, which)| mouse(message, which, 0)), [Some(7), Some(6), Some(9), Some(8), None]);
+        // Whole steps, one too soon after another, and small parts that add up or turn back.
+        let wheel = [(120, 1000), (-120, 1024), (-120, 1030), (40, 2000), (40, 2020), (40, 2040), (80, 3000), (-80, 3020)];
+        let heard = wheel.map(|(delta, time)| mouse(WM_MOUSEWHEEL, delta, time).is_some());
+        assert_eq!(heard, [true, true, false, false, false, true, false, false]);
+        assert_eq!(mouse(WM_MOUSEMOVE, 0, 4000), None);
 
         let press = |flags| {
             let key = KBDLLHOOKSTRUCT { vkCode: 0x41, scanCode: 0x1E, flags, ..Default::default() };
@@ -189,6 +251,8 @@ mod tests {
         assert_eq!(key(0x20, 0, LLKHF_INJECTED), Some((0x39, true)), "without a scan code");
         assert_eq!(key(0x26, 0x48, LLKHF_EXTENDED).and_then(|(scan, _)| name(scan)), Some("arrUp"));
         assert_eq!(key(0xA1, 0x36, LLKHF_EXTENDED).and_then(|(scan, _)| name(scan)), Some("shiftRight"));
+        assert_eq!(key(0xAF, 0, LLKHF_INJECTED), Some((keys::VOLUME_UP, true)), "a knob");
+        assert_eq!(key(0xAE, 0x2E, LLKHF_EXTENDED | LLKHF_UP), Some((keys::VOLUME_DOWN, false)));
         // The letter KA from Avro, a space sent as text, the Ctrl of AltGr, the Shift of an arrow, and filler.
         for (vk, scan) in [(0xE7, 0x995), (0xE7, 0x20), (0xA2, 0x21D), (0xA0, 0x22A), (0xFF, 0x2A)] {
             assert_eq!(key(vk, scan, none), None);

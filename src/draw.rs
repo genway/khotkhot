@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask, SetProcessAffinityMask};
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{Interface, Result, w};
 
@@ -54,6 +55,8 @@ pub enum Fill {
     /// Top to bottom, leaning right by this share of the width.
     Down(&'static [Stop], f32),
     Across(&'static [Stop]),
+    /// Top to bottom, between two colors that can change.
+    Blend(u32, u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,6 +72,7 @@ pub struct Tools {
     write: IDWriteFactory,
     formats: RefCell<HashMap<(u32, i32, Align), IDWriteTextFormat>>,
     paths: RefCell<HashMap<*const u8, ID2D1PathGeometry>>,
+    widths: RefCell<HashMap<(String, u32, i32), f32>>,
 }
 
 impl Tools {
@@ -79,6 +83,7 @@ impl Tools {
                 write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
                 formats: RefCell::default(),
                 paths: RefCell::default(),
+                widths: RefCell::default(),
             })
         }
     }
@@ -105,6 +110,23 @@ impl Tools {
         };
         self.formats.borrow_mut().insert(key, format.clone());
         Ok(format)
+    }
+
+    /// The width of a short text. Widths are kept, so this is for the names of keys and not for what people write.
+    pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
+        let key = (text.to_owned(), (size * 4.0) as u32, weight);
+        if let Some(width) = self.widths.borrow().get(&key) {
+            return *width;
+        }
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let width = self.format(size, weight, Align::Left).and_then(|format| unsafe {
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            self.write.CreateTextLayout(&units, &format, 4000.0, 100.0)?.GetMetrics(&mut metrics)?;
+            Ok(metrics.widthIncludingTrailingWhitespace)
+        });
+        let width = width.unwrap_or(0.0);
+        self.widths.borrow_mut().insert(key, width);
+        width
     }
 
     fn path(&self, data: &'static str) -> Result<ID2D1PathGeometry> {
@@ -149,11 +171,30 @@ impl Tools {
     }
 }
 
+/// Windows starts a thread for software drawing on every core that it sees, and all of them wake for each small picture.
+/// So it sees only one while it starts. Typing then takes about a third of the processor time, and pages draw as fast.
+pub fn on_few_cores<T>(start: impl FnOnce() -> T) -> T {
+    unsafe {
+        let (process, mut usual, mut all) = (GetCurrentProcess(), 0, 0);
+        let known = GetProcessAffinityMask(process, &mut usual, &mut all).is_ok() && usual != 0;
+        if known {
+            let _ = SetProcessAffinityMask(process, usual & usual.wrapping_neg());
+        }
+        let started = start();
+        if known {
+            let _ = SetProcessAffinityMask(process, usual);
+        }
+        started
+    }
+}
+
 /// A window's drawing surface.
 pub struct Canvas {
-    target: ID2D1HwndRenderTarget,
+    target: ID2D1RenderTarget,
     solid: ID2D1SolidColorBrush,
     gradients: RefCell<HashMap<*const Stop, ID2D1LinearGradientBrush>>,
+    /// Brushes between two colors, which are slow to make.
+    blends: RefCell<HashMap<(u32, u32), ID2D1LinearGradientBrush>>,
     /// Pictures of the pages that change places: the number of the change, and whether it is the old page.
     pictures: RefCell<Vec<((u32, bool), ID2D1Bitmap)>>,
 }
@@ -177,10 +218,27 @@ impl Canvas {
                 pixelSize: D2D_SIZE_U { width: client.right as u32, height: client.bottom as u32 },
                 presentOptions: D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS,
             };
-            let target = tools.factory.CreateHwndRenderTarget(&properties, &window)?;
-            let solid = target.CreateSolidColorBrush(&color(0), None)?;
-            Ok(Canvas { target, solid, gradients: RefCell::default(), pictures: RefCell::default() })
+            on_few_cores(|| Canvas::on(tools.factory.CreateHwndRenderTarget(&properties, &window)?.cast()?))
         }
+    }
+
+    /// Draws into a picture in memory, which the target is bound to first. One unit is one pixel.
+    pub fn for_picture(tools: &Tools) -> Result<(ID2D1DCRenderTarget, Canvas)> {
+        let properties = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
+        let target = unsafe { tools.factory.CreateDCRenderTarget(&properties)? };
+        let canvas = Canvas::on(target.cast()?)?;
+        Ok((target, canvas))
+    }
+
+    fn on(target: ID2D1RenderTarget) -> Result<Canvas> {
+        let solid = unsafe { target.CreateSolidColorBrush(&color(0), None)? };
+        Ok(Canvas { target, solid, gradients: RefCell::default(), blends: RefCell::default(), pictures: RefCell::default() })
     }
 
     /// Draws only inside `area`, with the origin `top` below the surface's edge. A glass surface starts out clear.
@@ -188,8 +246,7 @@ impl Canvas {
     pub fn paint(&self, tools: &Tools, area: Rect, top: f32, glass: bool, draw: impl FnOnce(&Pen)) -> bool {
         unsafe {
             self.target.BeginDraw();
-            let Ok(target) = self.target.cast() else { return false };
-            let pen = Pen { canvas: self, tools, target, origin: Cell::new((0.0, top)) };
+            let pen = Pen { canvas: self, tools, target: self.target.clone(), origin: Cell::new((0.0, top, 1.0)) };
             pen.place(0.0, 0.0, 1.0);
             // Colored text edges need a solid page behind them.
             self.target.SetTextAntialiasMode(if glass { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE } else { D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE });
@@ -206,7 +263,8 @@ pub struct Pen<'a> {
     canvas: &'a Canvas,
     tools: &'a Tools,
     target: ID2D1RenderTarget,
-    origin: Cell<(f32, f32)>,
+    /// The place of the origin, and how much larger everything is drawn.
+    origin: Cell<(f32, f32, f32)>,
 }
 
 impl Pen<'_> {
@@ -218,6 +276,22 @@ impl Pen<'_> {
             }
             Fill::Down(stops, lean) => (stops, (area.x + area.w * lean, area.y + area.h)),
             Fill::Across(stops) => (stops, (area.x + area.w, area.y)),
+            Fill::Blend(top, bottom) => unsafe {
+                let mut blends = self.canvas.blends.borrow_mut();
+                if blends.len() > 200 {
+                    blends.clear();
+                }
+                if !blends.contains_key(&(top, bottom)) {
+                    let target = &self.canvas.target;
+                    let list = [(0.0, top), (1.0, bottom)].map(|(at, value)| D2D1_GRADIENT_STOP { position: at, color: color(value) });
+                    let stops = target.CreateGradientStopCollection(&list, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+                    blends.insert((top, bottom), target.CreateLinearGradientBrush(&Default::default(), None, &stops).ok()?);
+                }
+                let brush = &blends[&(top, bottom)];
+                brush.SetStartPoint(point((area.x, area.y)));
+                brush.SetEndPoint(point((area.x, area.y + area.h)));
+                return Some(brush.clone().into());
+            },
         };
         let mut gradients = self.canvas.gradients.borrow_mut();
         if !gradients.contains_key(&stops.as_ptr()) {
@@ -266,8 +340,8 @@ impl Pen<'_> {
     }
 
     fn place(&self, x: f32, y: f32, scale: f32) {
-        let (left, top) = self.origin.get();
-        let matrix = Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: left + x, M32: top + y };
+        let (left, top, zoom) = self.origin.get();
+        let matrix = Matrix3x2 { M11: scale * zoom, M12: 0.0, M21: 0.0, M22: scale * zoom, M31: left + x * zoom, M32: top + y * zoom };
         unsafe { self.target.SetTransform(&matrix) };
     }
 
@@ -279,10 +353,16 @@ impl Pen<'_> {
 
     /// Moves everything that `draw` draws.
     pub fn shifted(&self, x: f32, y: f32, draw: impl FnOnce()) {
-        let (left, top) = self.origin.replace((self.origin.get().0 + x, self.origin.get().1 + y));
+        self.zoomed(x, y, 1.0, draw);
+    }
+
+    /// Moves everything that `draw` draws, and makes it larger or smaller.
+    pub fn zoomed(&self, x: f32, y: f32, scale: f32, draw: impl FnOnce()) {
+        let (left, top, zoom) = self.origin.get();
+        self.origin.set((left + x * zoom, top + y * zoom, zoom * scale));
         self.place(0.0, 0.0, 1.0);
         draw();
-        self.origin.set((left, top));
+        self.origin.set((left, top, zoom));
         self.place(0.0, 0.0, 1.0);
     }
 
@@ -356,6 +436,10 @@ impl Pen<'_> {
         if let (Ok(path), Some(brush)) = (self.tools.path(data), self.brush(Fill::Color(value), rect(0.0, 0.0, 1.0, 1.0))) {
             self.placed(at, scale, || unsafe { self.target.DrawGeometry(&path, &brush, width / scale, None) });
         }
+    }
+
+    pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
+        self.tools.measure(text, size, weight)
     }
 
     pub fn dot(&self, (x, y): (f32, f32), radius: f32, value: u32) {

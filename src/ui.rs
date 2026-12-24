@@ -1,8 +1,14 @@
 //! The window's layout and artwork. Colors come from assets/controls.css,
 //! extension/src/popup.css and site/style.css.
 
+pub mod menu;
+pub mod stage;
+
+use crate::update::{self, State};
+use crate::strokes::spring;
 use crate::App;
 use crate::corners::LARGEST;
+use crate::dials::Dial;
 use crate::draw::{Align, Fill, Pen, Rect, Stop, rect};
 use crate::hook;
 use crate::keys;
@@ -77,11 +83,11 @@ macro_rules! cap {
     };
 }
 
-const WHITE: u32 = 0xffffffff;
-const BLACK: u32 = 0x000000ff;
+pub const WHITE: u32 = 0xffffffff;
+pub const BLACK: u32 = 0x000000ff;
 
 /// Moves an opaque color toward another. 256 is all the way.
-const fn mix(from: u32, to: u32, amount: u32) -> u32 {
+pub const fn mix(from: u32, to: u32, amount: u32) -> u32 {
     let (mut color, mut shift) = (0xff, 8);
     while shift < 32 {
         let (a, b) = (from >> shift & 0xff, to >> shift & 0xff);
@@ -197,6 +203,7 @@ static ACCENT_CAP: Cap = cap!(0xff7a36ff 0xff5916ff 0xea460bff 0xfd6215ff 0xd13e
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Id {
+    Logo,
     Power,
     Page,
     Previous,
@@ -237,6 +244,31 @@ pub enum Id {
     Link(usize),
     Minimize,
     Close,
+    /// These two are in the menu of the tray icon.
+    Open,
+    Quit,
+    /// A number, a choice or a switch about the keys and the mouse on the screen.
+    Dial(Dial),
+    Choice(Dial, u32),
+    Turn(Dial),
+    /// A part of the page about keys on the screen.
+    Part(u32),
+    /// One of the colors to change, and its hue, saturation and brightness.
+    Paint(usize),
+    Shade(usize),
+    /// Saturation and brightness together. It is for the mouse only, as is the small screen.
+    Square,
+    Spot,
+    /// The next screen.
+    Screen,
+    /// Puts back how the keys look, or the mouse.
+    Reset,
+    /// Plays the preview again.
+    Replay,
+    /// Looks for a new version, installs it, or restarts into it.
+    Update,
+    /// Whether that happens by itself.
+    Updates(bool),
 }
 
 impl Id {
@@ -245,9 +277,19 @@ impl Id {
         matches!(self, Id::Row(_) | Id::Listen(_) | Id::Star(_) | Id::Import | Id::Forget(_))
     }
 
+    pub fn is_slider(self) -> bool {
+        matches!(self, Id::Volume | Id::Tint | Id::Corners | Id::Dial(_) | Id::Shade(_))
+    }
+
+    /// Whether the mouse drags something here.
+    pub fn is_dragged(self) -> bool {
+        self.is_slider() || matches!(self, Id::Square | Id::Spot)
+    }
+
     /// A stable number for assistive technology. 0 is the window.
     pub fn code(self) -> u64 {
         let (kind, value) = match self {
+            Id::Logo => (42, 0),
             Id::Power => (1, 0),
             Id::Page => (2, 0),
             Id::Previous => (3, 0),
@@ -276,6 +318,21 @@ impl Id {
             Id::Link(i) => (26, i as u64),
             Id::Corners => (27, 0),
             Id::Clean => (28, 0),
+            Id::Open => (29, 0),
+            Id::Quit => (30, 0),
+            Id::Dial(dial) => (31, dial as u64),
+            Id::Choice(dial, value) => (32, (dial as u64) << 16 | value as u64),
+            Id::Turn(dial) => (33, dial as u64),
+            Id::Part(i) => (34, i as u64),
+            Id::Paint(i) => (35, i as u64),
+            Id::Shade(i) => (36, i as u64),
+            Id::Square => (37, 0),
+            Id::Spot => (38, 0),
+            Id::Screen => (39, 0),
+            Id::Reset => (40, 0),
+            Id::Replay => (41, 0),
+            Id::Update => (43, 0),
+            Id::Updates(on) => (44, on as u64),
         };
         kind << 32 | value
     }
@@ -317,8 +374,10 @@ pub const ALL: usize = KINDS.len() + 1;
 const CLEAN: Rect = rect(206.0, 318.0, 544.0, 56.0);
 const STAR: &str = "M8,1.5 L9.9,5.6 14.4,6.2 11.1,9.3 12,13.8 8,11.6 4,13.8 4.9,9.3 1.6,6.2 6.1,5.6 Z";
 /// The parts of the settings, each with its icon.
-pub const TABS: [(&str, &str); 7] = [
+pub const TABS: [(&str, &str); 9] = [
     ("Sound", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+    ("Keystrokes", "M2,7 Q2,5 4,5 H16 Q18,5 18,7 V13 Q18,15 16,15 H4 Q2,15 2,13 Z M5,8.2 H7 M9,8.2 H11 M13,8.2 H15 M6,11.8 H14"),
+    ("Mouse", "M4,3 L16,9 10.8,10.8 9,16 Z M12.5,12.5 L16.5,16.5"),
     ("Appearance", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
     ("App", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
     ("Extras", "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15"),
@@ -326,16 +385,21 @@ pub const TABS: [(&str, &str); 7] = [
     ("Screen", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
     ("About", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,9 V14 M10,6 V6.8"),
 ];
-const APPEARANCE: usize = 1;
-const EXTRAS: usize = 3;
-const QUIET_APPS: usize = 4;
-const SCREENS: usize = 5;
-const ABOUT: usize = 6;
+pub const STROKES: usize = 1;
+pub const POINTER: usize = 2;
+pub const APPEARANCE: usize = 3;
+const EXTRAS: usize = 5;
+const QUIET_APPS: usize = 6;
+const SCREENS: usize = 7;
+pub const ABOUT: usize = 8;
 /// The links on the About page, with their places: a button and a name.
 pub const LINKS: [(&str, &str, Rect); 2] = [
     ("Source Code", "https://github.com/genway/khotkhot", rect(222.0, 158.0, 124.0, 34.0)),
     ("GenWay", "https://github.com/GenWay", rect(318.0, 208.0, 53.0, 24.0)),
 ];
+/// The card about new versions, and its two choices.
+const UPDATES: Rect = rect(206.0, 254.0, 544.0, 122.0);
+const MODES: Rect = rect(514.0, 328.0, 220.0, 32.0);
 /// The first of `LINKS` that is a name.
 const NAMES: usize = 1;
 const HEART: &str = "M6,11 C2.5,8.3 0,6.2 0,3.5 C0,1.5 1.4,0.3 3,0.3 C4.3,0.3 5.4,1 6,2.2 C6.6,1 7.7,0.3 9,0.3 C10.6,0.3 12,1.5 12,3.5 C12,6.2 9.5,8.3 6,11 Z";
@@ -344,6 +408,13 @@ const BOARD: (f32, f32) = (30.0, 93.0);
 /// The light under the board that glows while a key is down.
 pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 18.0);
 /// The part beside the tabs, on the pages of sounds and settings.
+/// The logo in the title.
+const LOGO: Rect = rect(28.0, 9.0, 190.0, 54.0);
+/// How long it plays, and when its key goes down, in seconds.
+const LOGO_TIME: f32 = 1.4;
+const LOGO_PRESSES: [f32; 2] = [0.34, 0.72];
+/// The part of it that is over when it plays again: its key is already there.
+pub const LOGO_AGAIN: f32 = 0.27 / LOGO_TIME;
 pub const CONTENT: Rect = rect(206.0, 82.0, 544.0, 358.0);
 const TAB: Rect = rect(30.0, 82.0, 160.0, 34.0);
 /// Sounds are in two columns of rows.
@@ -367,6 +438,10 @@ pub fn slider_at(id: Id, x: f32) -> u32 {
         Id::Corners => (CORNERS, 0.0, LARGEST as f32),
         _ => (VOLUME, 0.0, 200.0),
     };
+    value_at(area, least, most, x)
+}
+
+fn value_at(area: Rect, least: f32, most: f32, x: f32) -> u32 {
     (least + (x - area.x - 9.0) / (area.w - 18.0) * (most - least)).round().clamp(least, most) as u32
 }
 
@@ -453,7 +528,7 @@ impl App {
             items.extend(TABS.iter().enumerate().map(|(i, (name, _))| item(Id::Tab(i), tab_area(i), Kind::Tab(i == self.tab), name)));
             let flags = match self.tab {
                 0 => 0..6,
-                APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
+                STROKES | POINTER | APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
                 EXTRAS => 12..CHOICES.len(),
                 _ => 6..12,
             };
@@ -461,6 +536,7 @@ impl App {
                 let choice = &CHOICES[i];
                 items.push(item(Id::Flag(choice.flag), flag_area(i), Kind::Switch(self.settings.get(choice.flag)), choice.title));
             }
+            items.extend(self.stage_items());
             if self.tab == APPEARANCE {
                 for (i, name) in ["System"].into_iter().chain(THEMES.iter().map(|(name, _)| *name)).enumerate() {
                     let area = rect(CONTENT.x + 111.2 * (i % 5) as f32, 112.0 + 94.0 * (i / 5) as f32, 99.2, 82.0);
@@ -485,6 +561,11 @@ impl App {
             }
             if self.tab == ABOUT {
                 items.extend(LINKS.iter().enumerate().map(|(i, (name, _, area))| item(Id::Link(i), *area, Kind::Button, name)));
+                items.push(item(Id::Update, rect(574.0, 272.0, 160.0, 36.0), Kind::Button, &update_button()));
+                for (i, name) in ["Manual", "Automatic"].into_iter().enumerate() {
+                    let area = rect(MODES.x + MODES.w / 2.0 * i as f32, MODES.y, MODES.w / 2.0, MODES.h);
+                    items.push(item(Id::Updates(i == 1), area, Kind::Radio(self.settings.updates == (i == 1)), name));
+                }
             }
             if self.tab == QUIET_APPS {
                 if let Some(app) = self.quiet_candidate() {
@@ -527,6 +608,7 @@ impl App {
                 }
             }
         }
+        items.push(item(Id::Logo, LOGO, Kind::Button, "Play the KhotKhot logo"));
         items.push(item(Id::Previous, rect(40.0, 457.0, 42.0, 42.0), Kind::Button, "Previous keyboard"));
         items.push(item(Id::Next, rect(86.0, 457.0, 42.0, 42.0), Kind::Button, "Next keyboard"));
         items.push(item(Id::Voice, VOICE, Kind::List, "Keyboard"));
@@ -599,6 +681,7 @@ impl App {
     /// The slider that the mouse wheel would move here.
     pub fn slider_near(&self, x: f32, y: f32) -> Option<Id> {
         match self.view {
+            View::Settings if matches!(self.tab, STROKES | POINTER) => self.dial_near(x, y),
             View::Settings if self.tab == SCREENS => CORNERS_ZONE.contains(x, y).then_some(Id::Corners),
             View::Settings => (self.glass && self.tab == APPEARANCE && TINT_ZONE.contains(x, y)).then_some(Id::Tint),
             _ => VOLUME_ZONE.contains(x, y).then_some(Id::Volume),
@@ -677,11 +760,10 @@ impl App {
     /// The title, and the controls below the keyboard and the sounds.
     fn draw_shared(&self, pen: &Pen, view: View, area: Rect) {
         let theme = self.theme;
-        let title = if view == View::Settings { include_str!("settings-title.txt") } else { include_str!("title.txt") };
-        pen.path(title, (30.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
         if view == View::Settings {
-            return;
+            return pen.path(include_str!("settings-title.txt"), (30.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
         }
+        self.draw_title(pen, theme);
         let deck = rect(30.0, 447.0, 720.0, 62.0);
         pen.fill(deck.inset(0.0, 1.0, 0.0, -2.0), 12.0, Fill::Color(0x00000018));
         self.card(pen, deck, 12.0);
@@ -708,6 +790,48 @@ impl App {
         }
     }
 
+    /// The logo types its own name: each time its key goes down, a sound leaves it and a word comes out.
+    fn draw_title(&self, pen: &Pen, theme: &Theme) {
+        let left = LOGO_TIME * (1.0 - self.logo_from);
+        let value = self.glide(Part::Logo, Id::Logo, 1.0, (left * 1000.0) as u64, LOGO.inset(-6.0, -4.0, 0.0, 2.0));
+        // Everything below counts seconds, so the easing of the glide is taken back.
+        let time = if value >= 1.0 { f32::MAX } else { LOGO_TIME * (1.0 - (1.0 - value).cbrt()) };
+        let since = |start: f32, long: f32| ((time - start) / long).clamp(0.0, 1.0);
+        let calm = |share: f32| 1.0 - (1.0 - share).powi(3);
+
+        let key = rect(LOGO.x + 2.0, LOGO.y + 3.0, 46.0, 46.0);
+        let middle = (key.x + key.w / 2.0, key.y + key.h / 2.0);
+        let here = since(0.0, 0.32);
+        pen.faded((here * 3.0).min(1.0), || {
+            for start in LOGO_PRESSES {
+                let away = since(start, 0.5);
+                if away > 0.0 && away < 1.0 {
+                    let out = 11.0 * calm(away);
+                    let ring = key.inset(1.0 - out, 1.0 - out, 1.0 - out, 2.0 - out);
+                    pen.outline(ring, 10.0 + out, BRIGHT & 0xffffff00 | ((1.0 - away) * 170.0) as u32, 2.0);
+                }
+            }
+            pen.zoomed(middle.0, middle.1, 0.55 + 0.45 * spring(here), || {
+                let down = LOGO_PRESSES.map(|start| since(start - 0.06, 0.06) * (1.0 - calm(since(start + 0.05, 0.24))));
+                let last = if time >= LOGO_PRESSES[1] { LOGO_PRESSES[1] } else { LOGO_PRESSES[0] };
+                let waves = [0.0, 0.09].map(|late| since(last + late, 0.26));
+                draw_logo_at(pen, (-key.w / 2.0, -key.h / 2.0), key.w, down[0].max(down[1]), waves);
+            });
+        });
+        // Both words are the same drawing.
+        for (start, x) in LOGO_PRESSES.into_iter().zip([key.x + key.w + 12.0, key.x + key.w + 12.0 + 59.72]) {
+            let come = since(start, 0.36);
+            if come > 0.0 {
+                let ink = mix(BRIGHT, theme.ink, (calm(since(start + 0.12, 0.5)) * 256.0) as u32);
+                pen.faded((come * 4.0).min(1.0), || {
+                    pen.zoomed(x + 30.0 - 20.0 * (1.0 - spring(come)), middle.1 - 2.5, 0.78 + 0.22 * spring(come), || {
+                        pen.path(include_str!("khot.txt"), (-30.0, -22.0), (60.0, 44.0), Fill::Color(ink));
+                    });
+                });
+            }
+        }
+    }
+
     fn draw_page(&self, pen: &Pen, view: View, area: Rect) {
         let theme = self.theme;
         let items = self.items_of(view);
@@ -726,7 +850,7 @@ impl App {
             View::Settings => {
                 draw(|id| matches!(id, Id::Tab(_)));
                 self.arriving(pen, |pen| {
-                    self.draw_settings(pen, theme);
+                    self.draw_settings(pen, theme, area);
                     draw(|id| !matches!(id, Id::Tab(_) | Id::Minimize | Id::Close | Id::Page | Id::Power));
                 });
             }
@@ -806,7 +930,7 @@ impl App {
         });
     }
 
-    fn draw_settings(&self, pen: &Pen, theme: &Theme) {
+    fn draw_settings(&self, pen: &Pen, theme: &Theme, part: Rect) {
         let titled = |area: Rect, width: f32, title: &str, detail: &str| {
             self.card(pen, area, 10.0);
             let text = rect(area.x + 16.0, area.y + area.h / 2.0 - 19.0, width, 19.0);
@@ -814,6 +938,7 @@ impl App {
             pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
         };
         match self.tab {
+            STROKES | POINTER => self.draw_stage(pen, theme, part),
             APPEARANCE => {
                 for (y, text) in [(82.0, "Theme"), (304.0, "Background")] {
                     pen.text(text, rect(CONTENT.x, y, 200.0, 22.0), 14.0, 700, Align::Left, theme.ink);
@@ -863,6 +988,18 @@ impl App {
                 line(284.0, 119.0, "Keyboard sounds for every Windows program, built with Rust", 13.0, 400, theme.secondary);
                 pen.path(HEART, (222.0, 215.0), (12.0, 11.0), Fill::Color(BRIGHT));
                 line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
+                self.card(pen, UPDATES, 12.0);
+                line(222.0, 269.0, "Updates", 13.5, 600, theme.ink);
+                pen.text(&update_text(), rect(222.0, 290.0, 344.0, 20.0), 12.0, 400, Align::Left, theme.secondary);
+                pen.fill(rect(222.0, 318.0, 512.0, 1.0), 0.0, Fill::Color(theme.line));
+                let (title, detail) = match (self.settings.updates, update::OWN) {
+                    (false, _) => ("Only when you ask", "KhotKhot never looks by itself"),
+                    (true, false) => ("By itself", "Looks once a day, and restarts while you are away"),
+                    (true, true) => ("By itself", "Looks once a day, and tells you"),
+                };
+                line(222.0, 324.0, title, 13.0, 400, theme.ink);
+                pen.text(detail, rect(222.0, 344.0, 288.0, 20.0), 12.0, 400, Align::Left, theme.secondary);
+                self.draw_segments(pen, theme, MODES, Id::Updates(false), (self.settings.updates as u32, 2));
             }
             _ => {
                 let mut rows = 6;
@@ -882,7 +1019,21 @@ impl App {
         }
     }
 
+    /// What can be chosen gives way a little while the mouse holds it. Buttons and keys go down by themselves.
     fn draw_item(&self, pen: &Pen, theme: &Theme, item: &Item) {
+        let gives = matches!(item.kind, Kind::Radio(_) | Kind::Tab(_) | Kind::Row(_)) || matches!(item.id, Id::Star(_) | Id::Import | Id::Unquiet(_) | Id::Link(_));
+        if !gives {
+            return self.draw_steady(pen, theme, item);
+        }
+        let area = item.area;
+        let held = self.active == Some(item.id) && self.hover == Some(item.id);
+        let give = self.ease(Part::Press, item.id, held, if held { 60 } else { 180 }, area);
+        let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+        // The same two pixels for small and large ones.
+        pen.zoomed(x, y, 1.0 - 4.0 * give / area.w, || pen.shifted(-x, -y, || self.draw_steady(pen, theme, item)));
+    }
+
+    fn draw_steady(&self, pen: &Pen, theme: &Theme, item: &Item) {
         let area = item.area;
         let down = self.active == Some(item.id) && self.hover == Some(item.id);
         let changing = if matches!(item.id, Id::Key(_)) { key_change(area) } else { area };
@@ -1045,15 +1196,22 @@ impl App {
                 let ink = mix(theme.secondary, theme.ink, (lit.max(hover) * 256.0) as u32);
                 pen.text(name, rect(area.x, area.y + area.h - 19.0, area.w, 19.0), 12.0, if on { 600 } else { 400 }, Align::Center, ink);
             }
+            (Id::Update, _) => {
+                // Orange once there is something to gain.
+                let calls = matches!(update::state(), State::Found(_) | State::Ready(_));
+                let face = button(area);
+                if calls {
+                    pen.fill(face, 7.0, Fill::Down(ORANGE, 0.0));
+                    pen.fill(face, 7.0, Fill::Color(0xffffff00 | (hover * 30.0) as u32));
+                }
+                let ink = if calls { ON_ORANGE } else { theme.ink };
+                pen.text(&item.label, face.inset(8.0, 0.0, 8.0, 1.0), 13.0, if calls { 600 } else { 500 }, Align::Center, ink);
+            }
+            (Id::Dial(_) | Id::Choice(..) | Id::Updates(_) | Id::Turn(_) | Id::Part(_) | Id::Paint(_) | Id::Shade(_) | Id::Square | Id::Spot | Id::Replay, _) => {
+                self.draw_stage_item(pen, theme, item, hover, toggle);
+            }
             (_, Kind::Slider(value, least, most)) => {
-                let track = rect(area.x, area.y + 9.0, area.w, 6.0);
-                let x = area.x + 9.0 + (area.w - 18.0) * (value - least) as f32 / (most - least) as f32;
-                pen.fill(track, 3.0, Fill::Color(theme.line));
-                pen.fill(rect(track.x, track.y, x - track.x, 6.0), 3.0, Fill::Across(&[(0.0, ACCENT), (1.0, 0xff813eff)]));
-                let size = 9.0 + hover * 1.5;
-                let thumb = rect(x - size, area.y + 12.0 - size, size * 2.0, size * 2.0);
-                pen.fill(thumb, 6.0, Fill::Down(IVORY, 0.0));
-                pen.outline(thumb, 6.0, 0xc4b9a7ff, 1.0);
+                draw_slider(pen, theme, area, (value - least) as f32 / (most - least) as f32, hover);
             }
             (Id::Voice, _) => {
                 let face = button(area);
@@ -1077,6 +1235,7 @@ impl App {
                     pen.path("M1,0 L11,6 1,12 Z", (x, y), (11.0, 12.0), Fill::Color(ON_ORANGE));
                 }
             }
+            (Id::Logo, _) => {}
             (Id::Previous | Id::Next | Id::Page, _) => {
                 let face = button(area);
                 let icon = match item.id {
@@ -1088,7 +1247,7 @@ impl App {
                 let at = (face.x + face.w / 2.0 - 10.0, face.y + face.h / 2.0 - 10.0);
                 pen.line(icon, at, 1.0, theme.ink, 1.7);
             }
-            (Id::Quiet | Id::Transparency | Id::Clean, _) => {
+            (Id::Quiet | Id::Transparency | Id::Clean | Id::Screen | Id::Reset, _) => {
                 let face = button(area);
                 pen.text(&item.label, face.inset(10.0, 0.0, 10.0, 1.0), 13.0, 500, Align::Center, theme.ink);
             }
@@ -1128,6 +1287,33 @@ fn near(id: Id, place: Rect, area: Rect) -> bool {
     place.inset(spread, spread, spread, spread).touches(&area)
 }
 
+/// What the user can do about a new version now.
+fn update_button() -> String {
+    match update::state() {
+        State::Looking => "Looking…".into(),
+        State::Bringing(_) => "Downloading…".into(),
+        State::Found(_) if update::OWN => "Open its page".into(),
+        State::Failed(update::LOCKED) => "Open its page".into(),
+        State::Found(release) => format!("Update to {}", release.version),
+        State::Ready(_) => "Restart now".into(),
+        State::Rest | State::Newest | State::Failed(_) => "Check for updates".into(),
+    }
+}
+
+pub fn update_text() -> String {
+    let megabytes = |release: &update::Release| release.size.div_ceil(1 << 20);
+    match update::state() {
+        State::Rest => concat!("You have version ", env!("CARGO_PKG_VERSION")).into(),
+        State::Looking => "Asking GitHub for the newest version".into(),
+        State::Newest => concat!("You have the newest version, ", env!("CARGO_PKG_VERSION")).into(),
+        State::Found(release) if update::OWN => format!("Version {} is out. This copy keeps its own sounds.", release.version),
+        State::Found(release) => format!("Version {} is out, {} MB", release.version, megabytes(&release)),
+        State::Bringing(release) => format!("Version {} is on its way, {} MB", release.version, megabytes(&release)),
+        State::Ready(release) => format!("Version {} is installed, and starts after a restart", release.version),
+        State::Failed(reason) => reason.into(),
+    }
+}
+
 /// A small window in a theme's own colors.
 fn draw_preview(pen: &Pen, look: &Theme, area: Rect) {
     pen.fill(area, 8.0, Fill::Color(look.paper));
@@ -1151,6 +1337,18 @@ const fn chosen_row(theme: &Theme) -> u32 {
     mix(theme.panel, BRIGHT, 30)
 }
 
+/// `share` is from 0 to 1.
+fn draw_slider(pen: &Pen, theme: &Theme, area: Rect, share: f32, hover: f32) {
+    let track = rect(area.x, area.y + 9.0, area.w, 6.0);
+    let x = area.x + 9.0 + (area.w - 18.0) * share;
+    pen.fill(track, 3.0, Fill::Color(theme.line));
+    pen.fill(rect(track.x, track.y, x - track.x, 6.0), 3.0, Fill::Across(&[(0.0, ACCENT), (1.0, 0xff813eff)]));
+    let size = 9.0 + hover * 1.5;
+    let thumb = rect(x - size, area.y + 12.0 - size, size * 2.0, size * 2.0);
+    pen.fill(thumb, 6.0, Fill::Down(IVORY, 0.0));
+    pen.outline(thumb, 6.0, 0xc4b9a7ff, 1.0);
+}
+
 /// The extension's on and off switch. The small one has no words.
 fn draw_switch(pen: &Pen, theme: &Theme, area: Rect, travel: f32, words: bool) {
     let on = travel > 0.5;
@@ -1172,30 +1370,34 @@ fn draw_switch(pen: &Pen, theme: &Theme, area: Rect, travel: f32, words: bool) {
     }
 }
 
-/// The same drawing as `khotkhot.ico`, on its grid of 256.
-fn draw_logo(pen: &Pen, (x, y): (f32, f32), size: f32) {
+fn draw_logo(pen: &Pen, at: (f32, f32), size: f32) {
+    draw_logo_at(pen, at, size, 0.0, [1.0; 2]);
+}
+
+/// The same drawing as `khotkhot.ico`, on its grid of 256. `travel` is 1 while the key is down, and the waves come out of the letter.
+fn draw_logo_at(pen: &Pen, (x, y): (f32, f32), size: f32, travel: f32, waves: [f32; 2]) {
     const FACE: &[Stop] = &[(0.0, 0x4a4845ff), (1.0, 0x2b2a28ff)];
     const LETTER: (u32, f32) = (0xfff6e8ff, 25.0);
     const WAVE: (u32, f32) = (0xff6a22ff, 19.0);
     let unit = size / 256.0;
     let part = |height: f32| rect(x + 6.0 * unit, y + 6.0 * unit, 244.0 * unit, height * unit);
     pen.fill(part(244.0), 54.0 * unit, Fill::Color(0x171615ff));
-    pen.fill(part(212.0), 54.0 * unit, Fill::Down(FACE, 0.0));
-    pen.outline(part(212.0), 54.0 * unit, 0xffffff29, 5.0 * unit);
-    for (path, (color, width)) in [
-        ("M66 58V166M128 58L82 112L128 166", LETTER),
-        ("M158 82Q178 112 158 142M188 60Q222 112 188 164", WAVE),
+    let y = y + 26.0 * unit * travel;
+    let cap = rect(x + 6.0 * unit, y + 6.0 * unit, 244.0 * unit, 212.0 * unit);
+    pen.fill(cap, 54.0 * unit, Fill::Down(FACE, 0.0));
+    pen.outline(cap, 54.0 * unit, 0xffffff29, 5.0 * unit);
+    let letter = [(66.0, 58.0), (66.0, 166.0), (128.0, 58.0), (128.0, 166.0)];
+    for (path, ends, (color, width), here) in [
+        ("M66 58V166M128 58L82 112L128 166", &letter[..], LETTER, 1.0),
+        ("M158 82Q178 112 158 142", &[(158.0, 82.0), (158.0, 142.0)], WAVE, waves[0]),
+        ("M188 60Q222 112 188 164", &[(188.0, 60.0), (188.0, 164.0)], WAVE, waves[1]),
     ] {
-        pen.line(path, (x, y), unit, color, width * unit);
-    }
-    // Lines end flat, so dots round them.
-    for (ends, (color, width)) in [
-        ([(66.0, 58.0), (66.0, 166.0), (128.0, 58.0), (128.0, 166.0)], LETTER),
-        ([(158.0, 82.0), (158.0, 142.0), (188.0, 60.0), (188.0, 164.0)], WAVE),
-    ] {
-        for (left, top) in ends {
-            pen.dot((x + left * unit, y + top * unit), width / 2.0 * unit, color);
-        }
+        pen.faded(here, || {
+            let x = x - 26.0 * unit * (1.0 - here).powi(2);
+            pen.line(path, (x, y), unit, color, width * unit);
+            // Lines end flat, so dots round them.
+            ends.iter().for_each(|(left, top)| pen.dot((x + left * unit, y + top * unit), width / 2.0 * unit, color));
+        });
     }
 }
 

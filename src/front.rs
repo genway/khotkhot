@@ -16,6 +16,14 @@ pub fn is_shell(app: &str) -> bool {
     SHELL.contains(&app)
 }
 
+/// Parts of Windows that ask for a password, a PIN or a permission.
+const SIGN_IN: [&str; 5] = ["credentialuibroker.exe", "pickerhost.exe", "consent.exe", "logonui.exe", "lockapp.exe"];
+
+/// Whether what is typed here must stay private, even while no password field has the cursor.
+pub fn is_sign_in(app: &str) -> bool {
+    SIGN_IN.contains(&app)
+}
+
 /// The program that owns a window, as a lowercase file name.
 pub fn app_of(window: HWND) -> Option<String> {
     unsafe {

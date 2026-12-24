@@ -6,7 +6,7 @@
   <h1>KhotKhot</h1>
   <p>
     Mechanical keyboard sounds for every Windows program.
-    <br />One file, 200 sounds, and it lives quietly in the tray.
+    <br />One file, 201 sounds, and it lives quietly in the tray.
   </p>
   <p>
     <a href="https://github.com/genway/khotkhot/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/genway/khotkhot?label=release&style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
@@ -36,6 +36,7 @@
       <ul>
         <li><a href="#sound-library">Sound library</a></li>
         <li><a href="#stereo-by-key">Stereo by key</a></li>
+        <li><a href="#keystrokes-on-the-screen">Keystrokes on the screen</a></li>
         <li><a href="#smart-silence">Smart silence</a></li>
         <li><a href="#your-own-sounds">Your own sounds</a></li>
         <li><a href="#themes">Themes</a></li>
@@ -72,15 +73,27 @@ It is a native Windows app written in Rust. There is no installer, no account an
   <tbody>
     <tr>
       <td><b>Sound library</b></td>
-      <td>200 sounds in ten types, with favorites and a sample button on each.</td>
+      <td>201 sounds in ten types, with favorites and a sample button on each.</td>
     </tr>
     <tr>
       <td><b>Stereo by key</b></td>
       <td>Each key plays from its own place, with an optional room around it.</td>
     </tr>
     <tr>
-      <td><b>Mouse clicks</b></td>
-      <td>Mouse buttons can click too, from the place of the pointer.</td>
+      <td><b>Mouse sounds</b></td>
+      <td>A real Razer mouse: five buttons and the wheel, from the place of the pointer.</td>
+    </tr>
+    <tr>
+      <td><b>Keystrokes on the screen</b></td>
+      <td>Shows pressed keys for lessons and recordings, in sixteen styles and any color.</td>
+    </tr>
+    <tr>
+      <td><b>Mouse highlight</b></td>
+      <td>A shape around the pointer, with ripples on clicks.</td>
+    </tr>
+    <tr>
+      <td><b>Mouse cursors</b></td>
+      <td>18 cursors in any size and color, in all of Windows.</td>
     </tr>
     <tr>
       <td><b>Smart silence</b></td>
@@ -103,6 +116,10 @@ It is a native Windows app written in Rust. There is no installer, no account an
       <td>Turn sounds on or off, and change the sound, from any program.</td>
     </tr>
     <tr>
+      <td><b>Updates</b></td>
+      <td>Check for a new version in the app, or let it install new versions by itself.</td>
+    </tr>
+    <tr>
       <td><b>Accessible</b></td>
       <td>Every control works from the keyboard and has a name for screen readers.</td>
     </tr>
@@ -119,7 +136,7 @@ Real recordings of mechanical switches, rubber domes, typewriters and old comput
 Packs that recorded the release of a key play that too, so a slow press sounds like one.
 
 <details>
-<summary>All 200 sounds</summary>
+<summary>All 201 sounds</summary>
 <br />
 
 | Type | Count | Sounds |
@@ -131,7 +148,7 @@ Packs that recorded the release of a key play that too, so a slow press sounds l
 | **Smooth** | 10 | Cherry MX Black ABS, Cherry MX Black PBT, Cherry MX Red ABS, Cherry MX Red PBT, Gateron Black, Gateron Ink Red, Gateron Turquoise Tealios, Gateron Yellow, Tealios V2, Yellow Switch |
 | **Soft** | 16 | Apple Pro Keyboard, Asus Rubber Dome, Cork Tap, Lenovo Laptop, Logitech K811, MacBook Pro, Marshmallow, Membrane Squish, Office Membrane, Phone Keyboard, Rubber Keys, Silent, Soft Pudding, Trust GXT, UHK60 Silent Pink, Velvet Whisper |
 | **Retro** | 20 | 8-Bit Chiptune, Arcade, Beep, Brother Typewriter, Classic Typewriter, Close-Up Typewriter, Commodore 64, IBM Electric 85, Leipzig Typewriter, Little Typewriter, Office Typewriter, Old PC Keyboard, Olivetti College, Olympia Typewriter, Royal Quiet De Luxe, Smith Corona, Toy Typewriter, Typewriter, Vintage Typewriter, WW2 Typewriter |
-| **Buttons** | 25 | Arcade Button, Bubble Popper, Camera Latch, Desk Switch, Dice Popper, Gamepad Clicky, Gamepad Snappy, Gamepad Soft, Guitar Toggle, Handheld Console, Handheld Resonant, Lamp Switch, Lock, Low Thumps, MX Ergo Mouse, MX Master 3 Mouse, Office Mouse, Pocket Microscope, Radio Button, Radio Button High, Rival 3 Mouse, Rubber Remote, Synth Button, Tonal Button, Treadmill Remote |
+| **Buttons** | 26 | Arcade Button, Bubble Popper, Camera Latch, Desk Switch, Dice Popper, Gamepad Clicky, Gamepad Snappy, Gamepad Soft, Guitar Toggle, Handheld Console, Handheld Resonant, Lamp Switch, Lock, Low Thumps, MX Ergo Mouse, MX Master 3 Mouse, Office Mouse, Pocket Microscope, Radio Button, Radio Button High, Razer Orochi V2 Mouse, Rival 3 Mouse, Rubber Remote, Synth Button, Tonal Button, Treadmill Remote |
 | **Fun** | 30 | Animal Farm, Bird, Bongos, Cat, Chicken, Click, Cow, Deep Drum, Droplet, Drum Kit, Duck, Folk Drum, Frog, Glass Marble, Kalimba, Mallet, Monkey, Music Box, Nylon Pluck, Pig, Pizzicato, Pop, Puppy, Quirky Quack, Sci-Fi, Sheep, Soft Piano, Toy Piano, Type Joy by WebDevCody, Wood Block |
 | **Memes** | 48 | 8-Bit Jump, Air Horn, Boing, Bonk, Bruh, Bubble Pop, Burp, Camera, Cartoon Punch, Cha-Ching, Clap, Clown Horn, Coin, Crunch, Ding, Drama Boom, Fart, Finger Snap, Gasp, Hey!, Hiccup, Huh?, Kiss, Laser, Level Up, Meme Mix, Metal Pipe, Mouth Pop, Nope, Oof, Party Horn, Pew Pew, Record Scratch, Retro Game, Shotgun, Slide Whistle, Sneeze, Squeaky Toy, Squish, Ta-Da, Tongue Click, Typewriter Bell, Uh-Oh, Water Drop, Wow, Wrong Answer, Yay, Zap |
 
@@ -145,7 +162,27 @@ Packs that recorded the release of a key play that too, so a slow press sounds l
 
 Keys on the left play from the left, and keys on the right from the right. **Room sound** adds the soft echo of a desk and a room.
 
-Turn on **Mouse click sounds** under **Extras**, and the mouse buttons join in, from wherever the pointer is on the screen.
+Turn on **Mouse sounds** under **Extras**, and the mouse joins in, from wherever the pointer is on the screen. The left, right, middle, back and forward buttons and the wheel each have their own recording of a Razer Orochi V2.
+
+The volume knob of a keyboard sounds like a knob, not like a key.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<img src="docs/readme/keystrokes.png" alt="Key caps on the screen, and the settings for their style and colors" width="100%">
+
+### Keystrokes on the screen
+
+Teaching, recording or streaming? KhotKhot can show the keys that you press as key caps, so that everyone sees the shortcut. Turn it on under **Keystrokes** in the settings, or with <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>.
+
+- **Style**: eight drawn ones, from flat to neon, and eight like real keyboards: Cherry, Domed, Retro, Typewriter, Laptop, Curved, Pudding and RGB, with your own size, roundness, spacing and opacity
+- **Colors**: the app's theme, 16 more palettes, or your own color for every part
+- **Place**: drag the keys to any place on any screen
+- **Keys**: everything or only shortcuts, words or symbols, a plus sign between keys, and mouse clicks too
+- **Motion**: five animations from any side and to any side, what a key does on each press and how strongly, their speed, how long keys stay, and how many are shown at once
+
+**Mouse** puts a shape around the pointer, and each click spreads like a ripple. It can also change the cursor itself, in all of Windows: 18 cursors in any size and color. Your old cursor comes back when you turn this off or quit.
+
+> Keys stay hidden while the cursor is in a password field, or while Windows asks for a PIN. This works in programs that mark their password fields, as browsers do.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -252,6 +289,11 @@ build.cmd https://github.com/you/your-repo/releases/download/v1/
 | --- | --- |
 | `src/main.rs` | The window, the tray icon and what each control does |
 | `src/ui.rs`, `src/draw.rs`, `src/motion.rs` | Layout, drawing with Direct2D, and animation |
+| `src/ui/menu.rs` | The menu of the tray icon |
+| `src/strokes.rs`, `src/pointer.rs`, `src/layer.rs` | Keys and the mouse highlight on the screen |
+| `src/cursor.rs` | The mouse cursors |
+| `src/update.rs` | New versions from GitHub |
+| `src/ui/stage.rs`, `src/dials.rs` | Their settings pages, and every choice about them |
 | `src/hook.rs`, `src/keys.rs` | Listening to keys and mouse buttons, and the place of each key |
 | `src/sound.rs`, `src/pack.rs` | Playing sounds with WASAPI, and reading sound packs |
 | `src/library.rs`, `src/mechvibes.rs` | Added sounds and Mechvibes packs |
@@ -270,8 +312,9 @@ build.cmd https://github.com/you/your-repo/releases/download/v1/
 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | Turns sounds on or off |
 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>PgDn</kbd> | Goes to your next favorite, or the next sound if you have none |
 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>PgUp</kbd> | Goes to the one before |
+| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> | Shows keystrokes on the screen, or hides them |
 
-Click the tray icon to open the window, and right-click it to pause or quit. Closing the window leaves KhotKhot running. The mouse wheel changes the volume over its slider, and the sound over the keyboard's name.
+Click the tray icon to open the window. Right-click it for a menu with the switch, the volume and every sound by type. Closing the window leaves KhotKhot running. The mouse wheel changes the volume over its slider, and the sound over the keyboard's name.
 
 <details>
 <summary><b>All settings</b></summary>
@@ -286,6 +329,8 @@ Click the tray icon to open the window, and right-click it to pause or quit. Clo
 | Vary every press | Off | Each press sounds a little different |
 | Key release sounds | On | The second click when a key comes back up |
 | Even loudness | On | Makes all keyboards about equally loud |
+| **Keystrokes** | Off | Shows pressed keys on the screen. Its page has five parts, for style, colors, place, keys and motion |
+| **Mouse** | Off | A shape around the pointer, with ripples on clicks. Under **Cursor**, another cursor for all of Windows |
 | **Appearance** | | |
 | Theme | Follows Windows | One of eight themes |
 | Background | Solid | Solid, Mica, Mica Alt or Acrylic. The last three also need **Transparency effects** in the Windows color settings |
@@ -294,17 +339,18 @@ Click the tray icon to open the window, and right-click it to pause or quit. Clo
 | Start with Windows | Off | Opens quietly in the tray |
 | Minimize to the tray | On | Leaves the taskbar free |
 | Keep running when closed | On | Quit from the tray icon instead |
-| Keyboard shortcuts | On | The three shortcuts above |
+| Keyboard shortcuts | On | The four shortcuts above |
 | Mute the Windows error sound | On | No ding when there is nowhere to type. It mutes the whole Windows warning beep while KhotKhot is on, and restores it when you pause or quit |
 | Quiet in password fields | Off | Stays silent while you type a password |
 | **Extras** | | |
-| Mouse click sounds | Off | Clicks play from their place on the screen |
+| Mouse sounds | Off | Buttons and wheel, from their place on the screen |
 | Only with headphones | Off | Silent while the sound goes to speakers. Some computers report wired headphones as speakers |
 | Quiet during calls | Off | Silent while an app uses the microphone. Apps that always record keep KhotKhot silent too |
 | Quiet while music plays | Off | Silent during songs and videos |
 | Clean the keyboard | | Holds back every key for a minute, or until you click **Unlock**. The mouse keeps working |
 | **Quiet apps** | None | Up to eight apps where KhotKhot is silent |
 | **Screen** | Off | Rounds the corners of every screen by up to 40 pixels |
+| **About**, updates | Manual | **Check for updates** looks for a new version now. **Automatic** looks once a day, and restarts while you are away |
 
 </details>
 
@@ -312,11 +358,11 @@ Click the tray icon to open the window, and right-click it to pause or quit. Clo
 
 ## Privacy
 
-To play a sound, KhotKhot has to know which key you press. It uses the key's code to pick a sound, and then forgets it.
+To play a sound, KhotKhot has to know which key you press. It uses the key's code to pick a sound, and then forgets it. **Show keystrokes** keeps a key only while it is on the screen.
 
 - It never saves or sends what you type.
 - It has no account, no ads and no tracking.
-- The app in the release does not use the internet. Links on the About page open in your browser.
+- The app in the release uses the internet only for updates: when you click **Check for updates**, or once a day if you choose **Automatic**. It asks GitHub for the newest version and sends nothing about you. Links on the About page open in your browser.
 - **Quiet during calls** asks Windows whether a microphone is in use. It never listens to it.
 - Your choices stay on your computer.
 
@@ -342,6 +388,7 @@ KhotKhot is made by [GenWay](https://github.com/GenWay), with thanks to:
 | [Thock](https://github.com/kamillobinski/thock) by Kamil Lobinski | The ideas behind the extras, and the first sound packs |
 | [Mechvibes](https://github.com/hainguyents13/mechvibes) and [kbsim](https://github.com/tplai/kbsim) | Switch recordings, and a pack format to share |
 | [button-sounds](https://github.com/joshwcomeau/button-sounds) by Josh Comeau | Buttons and mouse clicks |
+| [Keystro](https://keystro.app) and [Keyviz](https://github.com/mulaRahul/keyviz) | The ideas behind keystrokes on the screen |
 | [Arco](https://github.com/Gleptech/Arco) by Gleptech | The idea of rounded screen corners |
 | Everyone on [Freesound](https://freesound.org) | More than half of the library |
 
