@@ -65,7 +65,7 @@ C
 rpmbuild --quiet -bb --target "$machine" --define "_topdir $work/rpm" --define "_rpmdir $out" --define "_rpmfilename khotkhot-$version-1.$machine.rpm" "$work/khotkhot.spec"
 
 if [ "${2:-}" = flatpak ]; then
-  flatpak build-init "$work/app" $id org.freedesktop.Sdk org.freedesktop.Platform 25.08
+  flatpak build-init "$work/app" $id org.freedesktop.Platform org.freedesktop.Platform 25.08
   cp -r "$root/usr/bin" "$root/usr/share" "$work/app/files/"
   may=(
     # Its own window is an X11 one, also in Wayland, which cannot show keys over other programs.

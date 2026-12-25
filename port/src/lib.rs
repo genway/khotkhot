@@ -687,7 +687,8 @@ fn change<T>(window: HWND, act: impl FnOnce(&mut Window) -> T) -> Option<T> {
 fn send(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match change(window, |window| window.answer).flatten() {
         Some(answer) => unsafe { answer(window, message, wparam, lparam) },
-        None => LRESULT(0),
+        // Those that only show a picture. Without this, they would ask for paint forever.
+        None => unsafe { Win32::UI::WindowsAndMessaging::DefWindowProcW(window, message, wparam, lparam) },
     }
 }
 

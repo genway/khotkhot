@@ -6,7 +6,8 @@ use accesskit::{ActivationHandler, TreeUpdate};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-pub struct Adapter(accesskit_macos::SubclassingAdapter);
+/// None without a view, as in tests.
+pub struct Adapter(Option<accesskit_macos::SubclassingAdapter>);
 
 pub use accesskit_macos::QueuedEvents;
 
@@ -22,15 +23,16 @@ impl ActivationHandler for Start {
 
 impl Adapter {
     pub fn new(window: HWND, _: bool, handler: Handler) -> Adapter {
+        let view = port::os::view(window);
         // The view lives as long as its window, which goes after the adapter.
-        Adapter(unsafe { accesskit_macos::SubclassingAdapter::new(port::os::view(window), Start(window.0 as usize), handler) })
+        Adapter((!view.is_null()).then(|| unsafe { accesskit_macos::SubclassingAdapter::new(view, Start(window.0 as usize), handler) }))
     }
 
     pub fn update_if_active(&mut self, tree: impl FnOnce() -> TreeUpdate) -> Option<QueuedEvents> {
-        self.0.update_if_active(tree)
+        self.0.as_mut()?.update_if_active(tree)
     }
 
     pub fn update_window_focus_state(&mut self, focused: bool) -> Option<QueuedEvents> {
-        self.0.update_view_focus_state(focused)
+        self.0.as_mut()?.update_view_focus_state(focused)
     }
 }

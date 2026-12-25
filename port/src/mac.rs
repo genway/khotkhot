@@ -16,7 +16,7 @@ use crate::Win32::Foundation::*;
 use crate::Win32::UI::Controls::WM_MOUSELEAVE;
 use crate::Win32::UI::Input::KeyboardAndMouse::*;
 use crate::Win32::UI::WindowsAndMessaging::*;
-use crate::core::{Error, Result};
+use crate::core::Result;
 use crate::{Screen, change};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
@@ -217,20 +217,16 @@ impl Face {
     }
 }
 
-fn main_thread() -> MainThreadMarker {
-    MainThreadMarker::new().expect("windows belong to the first thread")
-}
-
-/// The app, which has no icon in the Dock.
-fn app() -> Retained<NSApplication> {
+/// The app, which has no icon in the Dock. Only the first thread has it.
+fn app() -> Option<Retained<NSApplication>> {
     thread_local!(static READY: Cell<bool> = const { Cell::new(false) });
-    let app = NSApplication::sharedApplication(main_thread());
+    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
     if !READY.replace(true) {
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         desk::answer_reopen(&app);
         app.finishLaunching();
     }
-    app
+    Some(app)
 }
 
 fn with<T>(window: HWND, act: impl FnOnce(&Shown) -> T) -> Option<T> {
@@ -241,7 +237,7 @@ fn with<T>(window: HWND, act: impl FnOnce(&Shown) -> T) -> Option<T> {
 
 /// The height of the first screen. The Mac counts from its bottom.
 fn floor() -> f64 {
-    NSScreen::screens(main_thread()).firstObject().map_or(0.0, |screen| screen.frame().size.height)
+    MainThreadMarker::new().and_then(|main| NSScreen::screens(main).firstObject()).map_or(0.0, |screen| screen.frame().size.height)
 }
 
 fn to_mac(area: &RECT) -> NSRect {
@@ -262,10 +258,10 @@ fn learn_place(window: HWND) {
 }
 
 pub fn create(more: WINDOW_EX_STYLE, title: &str, area: &RECT) -> Result<HWND> {
-    let main = MainThreadMarker::new().ok_or_else(|| Error("windows belong to the first thread".into()))?;
-    app();
     let id = LAST.get() + 1;
     LAST.set(id);
+    // Tests run on other threads, where a Mac has no windows. They go on without seeing them.
+    let (Some(main), Some(_)) = (MainThreadMarker::new(), app()) else { return Ok(HWND(id as _)) };
     let layer = more.contains(WS_EX_TRANSPARENT);
     let menu = more.contains(WS_EX_TOOLWINDOW) && !layer;
     let style = if layer || menu { NSWindowStyleMask::Borderless } else { NSWindowStyleMask::Borderless | NSWindowStyleMask::Miniaturizable };
@@ -344,7 +340,7 @@ pub fn raise(window: HWND) {
 
 pub fn focus(window: HWND) {
     #[allow(deprecated)]
-    app().activateIgnoringOtherApps(true);
+    app().iter().for_each(|app| app.activateIgnoringOtherApps(true));
     with(window, |shown| shown.window.makeKeyAndOrderFront(None));
 }
 
@@ -358,6 +354,9 @@ pub fn strength(window: HWND, share: f32) {
 
 pub fn cursor(shape: usize) {
     SHAPE.set(shape);
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
     let cursor = match shape {
         1 => NSCursor::pointingHandCursor(),
         #[allow(deprecated)]
@@ -387,9 +386,8 @@ pub fn density() -> f32 {
 }
 
 pub fn screens() -> Vec<Screen> {
-    let Some(main) = MainThreadMarker::new() else { return Vec::new() };
     let screen = |screen: Retained<NSScreen>| Screen { area: from_mac(screen.frame()), work: from_mac(screen.visibleFrame()), scale: 1.0 };
-    let list: Vec<Screen> = NSScreen::screens(main).iter().map(screen).collect();
+    let list: Vec<Screen> = MainThreadMarker::new().map_or_else(Vec::new, |main| NSScreen::screens(main).iter().map(screen).collect());
     let area = RECT { left: 0, top: 0, right: 1440, bottom: 900 };
     if list.is_empty() { vec![Screen { area, work: area, scale: 1.0 }] } else { list }
 }
@@ -459,7 +457,7 @@ pub fn wake() {
 /// Brings in what happened, and waits for something when there is nothing. None waits for as long as it takes.
 pub fn pump(wait: Option<Duration>) {
     autoreleasepool(|_| {
-        let app = app();
+        let Some(app) = app() else { return };
         let mut until = match wait {
             Some(wait) => NSDate::dateWithTimeIntervalSinceNow(wait.as_secs_f64()),
             None => NSDate::distantFuture(),

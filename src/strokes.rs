@@ -67,10 +67,10 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
         0x52 | 0x152 => ("Ins", ""),
         0x15D => ("Menu", "M4,5 H16 M4,10 H16 M4,15 H16"),
         _ => match keys::name(key).unwrap_or_default() {
-            "esc" => (if keys::MAC { "esc" } else { "Esc" }, ""),
+            "esc" => ("Esc", ""),
             "tab" => ("Tab", "M3,7 H15 M11,3 L15,7 11,11 M17,2.5 V11.5"),
             "capsLock" => ("Caps", "M10,2 L17,9 H13 V13 H7 V9 H3 Z M7,16.5 H13"),
-            "shiftLeft" | "shiftRight" => (if keys::MAC { "shift" } else { "Shift" }, SHIFT),
+            "shiftLeft" | "shiftRight" => ("Shift", SHIFT),
             "ctrlLeft" | "ctrlRight" => (keys::CTRL, "M4,12 L10,6 16,12"),
             "optionLeft" | "optionRight" => (if keys::MAC { "option" } else { "Alt" }, "M3,5 H7.5 L12.5,15 H17 M12.5,5 H17"),
             "command" | "commandRight" => (keys::SYSTEM, SYSTEM),
@@ -97,7 +97,9 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
             }
         },
     };
-    Stroke { key, label: label.into(), icon, text: label == "Space" }
+    // A Mac writes its keys in small letters.
+    let small = keys::MAC && key < MOUSE;
+    Stroke { key, label: if small { label.to_lowercase() } else { label.into() }, icon, text: label == "Space" }
 }
 
 /// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win.
@@ -942,12 +944,13 @@ mod tests {
         let [k, h] = ["k", "h"].map(keys::scan);
         // Shift comes first by hand, but Ctrl is first in a shortcut.
         let chord = [&[(true, SHIFT), (true, CTRL)][..], &tap(k), &tap(k), &tap(h), &[(false, CTRL), (false, SHIFT)]].concat();
-        let two = |last: String| vec![keys::CTRL.to_owned(), "Shift".into(), last.to_uppercase()];
+        let [shift, tab, space, back] = [SHIFT, 0x0F, 0x39, 0x0E].map(|key| stroke(key, false).label);
+        let two = |last: String| vec![keys::CTRL.to_owned(), shift.clone(), last.to_uppercase()];
         assert_eq!(shown(&dials, &chord), [two(format!("{}×2", letter("k"))), two(letter("h"))]);
 
         let word = [&[(true, SHIFT)][..], &tap(k), &[(false, SHIFT)], &tap(h), &tap(0x39), &tap(h), &tap(0x0E), &tap(0x0E)].concat();
         let capital = stroke(k, true).label;
-        let expected = [vec![capital.clone(), letter("h"), "Space".into()], vec![letter("h")], vec!["Back×2".into()]];
+        let expected = [vec![capital.clone(), letter("h"), space], vec![letter("h")], vec![format!("{back}×2")]];
         assert_eq!(shown(&dials, &word), expected);
         // Without words, each letter is on its own.
         dials.set(Dial::Words, 0);
@@ -959,7 +962,7 @@ mod tests {
         assert_eq!(shown(&dials, &tap(keys::scan("f5"))), [["F5"]]);
         // Shift is shown with keys that write nothing.
         dials.set(Dial::Only, 0);
-        assert_eq!(shown(&dials, &[&[(true, SHIFT)][..], &tap(0x0F)].concat()), [["Shift", "Tab"]]);
+        assert_eq!(shown(&dials, &[&[(true, SHIFT)][..], &tap(0x0F)].concat()), [[shift, tab]]);
     }
 
     #[test]
@@ -995,7 +998,7 @@ mod tests {
         // In one place, a full row makes way for the next, and so does everything else.
         dials = Dials::load(|_| None);
         assert_eq!(shown(&dials, &typed("a b c d e f g h")), [last("g h")]);
-        assert_eq!(shown(&dials, &typed("a b enter")), [["Enter"]]);
+        assert_eq!(shown(&dials, &typed("a b enter")), [last("enter")]);
     }
 
     #[test]
