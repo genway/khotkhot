@@ -287,7 +287,7 @@ pub enum Id {
     Back,
     /// To the favorites among the sounds.
     Favorites,
-    /// The volume again, for one of the looks.
+    /// The volume, in one of the looks.
     Knob,
     /// One of `KEYBOARDS`.
     Keyboard(u32),
@@ -640,20 +640,22 @@ impl App {
         }
         items.push(item(Id::Previous, rect(40.0, 481.0, 42.0, 42.0), Kind::Button, "Previous keyboard"));
         items.push(item(Id::Next, rect(86.0, 481.0, 42.0, 42.0), Kind::Button, "Next keyboard"));
-        items.push(item(Id::Voice, VOICE, Kind::List, "Keyboard"));
+        // The name has the room of the slider when there is a knob.
+        let knob = self.knob(view);
+        let wider = if knob.is_some() { 210.0 } else { 0.0 };
+        let voice = VOICE.inset(0.0, 0.0, -wider, 0.0);
+        items.push(item(Id::Voice, voice, Kind::List, "Keyboard"));
         if view == View::Keys {
-            items.push(star(self.voice, rect(VOICE.x + VOICE.w - 58.0, VOICE.y + 6.0, 28.0, 28.0)));
+            items.push(star(self.voice, rect(voice.x + voice.w - 58.0, voice.y + 6.0, 28.0, 28.0)));
         }
         let play = if self.is_heard(self.voice) { "Stop sample" } else { "Play sample" };
-        items.push(item(Id::Play, rect(370.0, 481.0, 42.0, 42.0), Kind::Button, play));
-        items.push(item(Id::Favorites, rect(418.0, 481.0, 42.0, 42.0), Kind::Button, "Favorites"));
-        items.push(item(Id::Volume, VOLUME, Kind::Slider(self.settings.volume, 0, 200), "Volume"));
+        items.push(item(Id::Play, rect(370.0 + wider, 481.0, 42.0, 42.0), Kind::Button, play));
+        items.push(item(Id::Favorites, rect(418.0 + wider, 481.0, 42.0, 42.0), Kind::Button, "Favorites"));
+        let (id, area) = knob.map_or((Id::Volume, VOLUME), |knob| (Id::Knob, knob));
+        items.push(item(id, area, Kind::Slider(self.settings.volume, 0, 200), "Volume"));
         let stereo = Kind::Switch(self.settings.get(Flag::Stereo));
         items.push(item(Id::Flag(Flag::Stereo), rect(680.0, 490.0, 60.0, 24.0), stereo, "Stereo"));
         if view == View::Keys {
-            if let Some(area) = self.knob() {
-                items.push(item(Id::Knob, area, Kind::Slider(self.settings.volume, 0, 200), "Volume knob"));
-            }
             let neighbors = self.neighbors();
             items.extend(neighbors.into_iter().map(|(i, area)| item(Id::Row(i), area, Kind::Button, &format!("Use {}", self.voices[i].name))));
             items.extend(board_keys(self.board()).iter().map(|key| item(Id::Key(key.scan), key.area, Kind::Button, key.name)));
@@ -719,7 +721,7 @@ impl App {
             View::Settings if matches!(self.tab, STROKES | POINTER) => self.dial_near(x, y),
             View::Settings if self.tab == SCREENS => CORNERS_ZONE.contains(x, y).then_some(Id::Corners),
             View::Settings => (self.glass && self.tab == APPEARANCE && TINT_ZONE.contains(x, y)).then_some(Id::Tint),
-            View::Keys if self.knob().is_some_and(|knob| knob.contains(x, y)) => Some(Id::Knob),
+            view if self.knob(view).is_some() => self.knob(view).filter(|knob| knob.contains(x, y)).map(|_| Id::Knob),
             _ => VOLUME_ZONE.contains(x, y).then_some(Id::Volume),
         }
     }
@@ -822,9 +824,11 @@ impl App {
         let deck = rect(30.0, 471.0, 720.0, 62.0);
         pen.fill(deck.inset(0.0, 1.0, 0.0, -2.0), 12.0, Fill::Color(0x00000018));
         self.card(pen, deck, 12.0);
-        pen.line(TABS[0].1, (468.0, 492.0), 1.0, theme.secondary, 1.5);
-        let percent = format!("{}%", self.settings.volume);
-        pen.text(&percent, rect(634.0, 481.0, 42.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+        if self.knob(view).is_none() {
+            pen.line(TABS[0].1, (468.0, 492.0), 1.0, theme.secondary, 1.5);
+            let percent = format!("{}%", self.settings.volume);
+            pen.text(&percent, rect(634.0, 481.0, 42.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+        }
 
         for item in self.items_of(view).iter().filter(|item| item.area.y > deck.y && near(item.id, item.area, area)) {
             if matches!(item.id, Id::Previous | Id::Next | Id::Voice | Id::Play | Id::Favorites | Id::Volume | Id::Flag(_)) || view == View::Keys {

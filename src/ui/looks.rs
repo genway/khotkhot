@@ -47,8 +47,10 @@ const BOARDS: [Board; 2 * KEYBOARDS.len()] = [
     Board { x: 30.0, y: 203.0, w: 723.0, step: 43.0, tall: 40.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
 ];
 
-/// The knob for the volume, beside the pictures.
-const KNOB: Rect = rect(638.0, 77.0, 118.0, 118.0);
+/// The bottom edge of the pictures and the knob. What they are is written below it.
+const SHELF: f32 = 164.0;
+/// The knob for the volume, as tall as the pictures beside it.
+const KNOB: Rect = rect(662.0, 80.0, 88.0, 88.0);
 
 /// A picture of a sound: its width, how far it is from the middle one, and its strength.
 type Slot = (f32, f32, f32);
@@ -57,8 +59,8 @@ type Slot = (f32, f32, f32);
 fn slots(look: usize) -> Option<((f32, f32), &'static [Slot])> {
     match look {
         0 => None,
-        STUDIO => Some(((330.0, 180.0), &[(100.0, 0.0, 1.0), (72.0, 132.0, 0.85), (52.0, 246.0, 0.6), (28.0, 300.0, 0.0)])),
-        _ => Some(((390.0, 180.0), &[(100.0, 0.0, 1.0), (76.0, 150.0, 0.85), (56.0, 280.0, 0.6), (30.0, 340.0, 0.0)])),
+        STUDIO => Some(((336.0, SHELF), &[(76.0, 0.0, 1.0), (62.0, 126.0, 0.85), (50.0, 240.0, 0.6), (30.0, 300.0, 0.0)])),
+        _ => Some(((390.0, SHELF), &[(76.0, 0.0, 1.0), (62.0, 146.0, 0.85), (50.0, 280.0, 0.6), (30.0, 340.0, 0.0)])),
     }
 }
 
@@ -349,8 +351,9 @@ impl App {
         keyboard + if self.look() > 0 { KEYBOARDS.len() } else { 0 }
     }
 
-    pub fn knob(&self) -> Option<Rect> {
-        (self.look() == STUDIO).then_some(KNOB)
+    /// Takes the place of the slider below.
+    pub fn knob(&self, view: View) -> Option<Rect> {
+        (view == View::Keys && self.look() == STUDIO).then_some(KNOB)
     }
 
     /// The volume under a mouse position.
@@ -431,7 +434,7 @@ impl App {
             pen.faded((here.2 * 1.8).min(1.0), || {
                 let (weight, ink) = if by == 0 { (600, theme.ink) } else { (400, mix(theme.secondary, theme.ink, (hover * 256.0) as u32)) };
                 let wide = if by == 0 { 150.0 } else { 110.0 };
-                pen.text(&voice.name, rect(area.x + area.w / 2.0 - wide / 2.0, middle.1 + 1.0, wide, 17.0), 11.5, weight, Align::Center, ink);
+                pen.text(&voice.name, rect(area.x + area.w / 2.0 - wide / 2.0, SHELF + 4.0, wide, 17.0), 11.5, weight, Align::Center, ink);
             });
         }
     }
@@ -443,9 +446,11 @@ impl App {
     /// The page between the title and the controls.
     pub(super) fn draw_front(&self, pen: &Pen, theme: &Theme, items: &[Item], area: Rect) {
         self.draw_pictures(pen, theme, area);
-        if let Some(knob) = self.knob().filter(|knob| knob.touches(&area)) {
+        if let Some(knob) = self.knob(View::Keys).filter(|knob| knob.inset(0.0, 0.0, 0.0, -20.0).touches(&area)) {
             let hover = self.ease(Part::Hover, Id::Knob, self.is_over(Id::Knob), 120, knob);
             pen.zoomed(knob.x, knob.y, knob.w / 146.0, || self.draw_knob(pen, theme, rect(0.0, 0.0, 146.0, 146.0), hover));
+            let words = format!("Volume {}%", self.settings.volume);
+            pen.text(&words, rect(knob.x - 6.0, SHELF + 4.0, knob.w + 12.0, 17.0), 11.5, 400, Align::Center, theme.secondary);
         }
         self.draw_keyboard(pen, theme, items, area);
 

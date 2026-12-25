@@ -623,8 +623,8 @@ impl App {
         self.settings.volume = volume;
         self.player.controls.volume.store(volume, Relaxed);
         self.redraw(ui::VOLUME_ZONE);
-        if let Some(knob) = self.knob().filter(|_| self.view == View::Keys) {
-            self.redraw(knob);
+        if let Some(knob) = self.knob(self.view) {
+            self.redraw(knob.inset(-6.0, 0.0, -6.0, -20.0));
         }
         self.announce();
         self.refresh_menu();
