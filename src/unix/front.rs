@@ -10,7 +10,7 @@ pub fn is_shell(app: &str) -> bool {
 }
 
 /// Programs that ask for a password or a permission.
-const SIGN_IN: [&str; 8] = [
+pub const SIGN_IN: [&str; 8] = [
     "polkit-gnome-authentication-agent-1",
     "polkit-kde-authentication-agent-1",
     "gcr-prompter",

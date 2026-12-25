@@ -1828,7 +1828,7 @@ mod tests {
         app.stage_frame();
         assert!(!app.overlay.as_ref().unwrap().strokes.is_empty() && app.passwords.is_some());
         // Where Windows asks for a PIN, nothing is shown, and what came before leaves too.
-        app.front = "pickerhost.exe".into();
+        app.front = front::SIGN_IN[1].into();
         app.typed(k, false, 5050);
         app.typed(k, true, 5100);
         app.stage_frame();

@@ -406,8 +406,9 @@ const NAMES: usize = 1;
 const HEART: &str = "M6,11 C2.5,8.3 0,6.2 0,3.5 C0,1.5 1.4,0.3 3,0.3 C4.3,0.3 5.4,1 6,2.2 C6.6,1 7.7,0.3 9,0.3 C10.6,0.3 12,1.5 12,3.5 C12,6.2 9.5,8.3 6,11 Z";
 const BACKDROPS: [&str; 4] = ["Solid", "Mica", "Mica Alt", "Acrylic"];
 const BOARD: (f32, f32) = (30.0, 93.0);
-/// The light under the board that glows while a key is down.
-pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 18.0);
+/// The light under the board that glows while a key is down. With the margin of `redraw`, this ends above the shadow,
+/// which is not drawn again with small parts.
+pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 10.0);
 /// The part beside the tabs, on the pages of sounds and settings.
 /// The logo in the title.
 const LOGO: Rect = rect(28.0, 9.0, 190.0, 54.0);
@@ -994,7 +995,9 @@ impl App {
                 line(284.0, 97.0, concat!("KhotKhot ", env!("CARGO_PKG_VERSION")), 15.0, 700, theme.ink);
                 line(284.0, 119.0, if cfg!(windows) { "Keyboard sounds for every Windows program, built with Rust" } else { "Keyboard sounds for every program, built with Rust" }, 13.0, 400, theme.secondary);
                 pen.path(HEART, (222.0, 215.0), (12.0, 11.0), Fill::Color(BRIGHT));
-                line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
+                // Other fonts are wider, and must stay in front of the name.
+                let width = if cfg!(windows) { 440.0 } else { 72.0 };
+                pen.text("KhotKhot by", rect(242.0, 208.0, width, 24.0), 13.0, 400, Align::Left, theme.secondary);
                 self.card(pen, UPDATES, 12.0);
                 line(222.0, 269.0, "Updates", 13.5, 600, theme.ink);
                 pen.text(&update_text(), rect(222.0, 290.0, 344.0, 20.0), 12.0, 400, Align::Left, theme.secondary);

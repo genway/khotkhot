@@ -17,7 +17,7 @@ pub fn is_shell(app: &str) -> bool {
 }
 
 /// Parts of Windows that ask for a password, a PIN or a permission.
-const SIGN_IN: [&str; 5] = ["credentialuibroker.exe", "pickerhost.exe", "consent.exe", "logonui.exe", "lockapp.exe"];
+pub const SIGN_IN: [&str; 5] = ["credentialuibroker.exe", "pickerhost.exe", "consent.exe", "logonui.exe", "lockapp.exe"];
 
 /// Whether what is typed here must stay private, even while no password field has the cursor.
 pub fn is_sign_in(app: &str) -> bool {

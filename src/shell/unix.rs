@@ -57,10 +57,10 @@ impl App {
 fn picture(on: bool) -> (Vec<u8>, i32) {
     let icon: &[u8] = if on { include_bytes!("../../khotkhot.ico") } else { include_bytes!("../../khotkhot-off.ico") };
     let number = |at: usize| u32::from_le_bytes(icon[at..at + 4].try_into().unwrap()) as usize;
-    // The one with 64 pixels, whose rows go from the bottom up. Its colors begin after a head of 40 bytes.
-    let entry = icon[6..].chunks(16).position(|entry| entry[0] == 64).expect("a size of 64") * 16 + 6;
-    let colors = &icon[number(entry + 12) + 40..][..64 * 64 * 4];
-    (colors.chunks_exact(64 * 4).rev().flatten().copied().collect::<Vec<u8>>().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(), 64)
+    // The one with 48 pixels, whose rows go from the bottom up. Its colors begin after a head of 40 bytes.
+    let entry = icon[6..].chunks(16).position(|entry| entry[0] == 48).expect("a size of 48") * 16 + 6;
+    let colors = &icon[number(entry + 12) + 40..][..48 * 48 * 4];
+    (colors.chunks_exact(48 * 4).rev().flatten().copied().collect::<Vec<u8>>().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(), 48)
 }
 
 /// A choice from the tray's own menu.
@@ -155,5 +155,19 @@ pub fn create_window() -> Result<HWND> {
         let window = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("KhotKhot"), WINDOW_STYLE(0), 0, 0, 100, 100, None, None, HMODULE(0), None)?;
         WINDOW.store(window.0 as usize, Relaxed);
         Ok(window)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_has_both_pictures() {
+        for on in [true, false] {
+            let (colors, size) = picture(on);
+            assert_eq!(colors.len(), (size * size * 4) as usize);
+            assert!(colors.chunks_exact(4).any(|pixel| pixel[3] == 255));
+        }
     }
 }

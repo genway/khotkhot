@@ -4,7 +4,7 @@
 set -u
 program=$(realpath "$1"); out=$(realpath -m "$2"); mkdir -p "$out"
 export HOME=$(mktemp -d) DISPLAY=:77 XDG_RUNTIME_DIR=$(mktemp -d) XDG_CURRENT_DESKTOP=XFCE
-unset WAYLAND_DISPLAY; chmod 700 "$XDG_RUNTIME_DIR"
+unset WAYLAND_DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME; chmod 700 "$XDG_RUNTIME_DIR"
 Xvfb :77 -screen 0 1280x800x24 +extension Composite > "$out/xvfb.log" 2>&1 & screen=$!
 sleep 1.5
 eval "$(dbus-launch --sh-syntax)"
@@ -69,6 +69,11 @@ kill -0 $app 2>/dev/null; check "it goes on after closing" $((! $?))
 timeout 5 "$program"; sleep 1
 xdotool search --onlyvisible --name '^KhotKhot$' > /dev/null; check "a second start brings it back" $((! $?))
 picture 10-back
+# Work while nothing happens, in hundredths of a second.
+work() { awk '{print $14 + $15}' /proc/$app/stat; }
+sleep 2; from=$(work); sleep 5; idle=$(($(work) - from))
+echo "work in 5 idle seconds: $idle hundredths"
+check "it rests while nothing happens" $([ "$idle" -le 10 ] && echo 1 || echo 0)
 ps -o rss=,time= -p $app | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
 kill $app; sleep 0.5
 cat "$out/app.log"
