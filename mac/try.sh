@@ -30,6 +30,11 @@ func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(120000) }
 switch a[1] {
 case "key":
   let code = CGKeyCode(Int(a[2])!), flags = CGEventFlags(rawValue: a.count > 3 ? UInt64(a[3])! : 0)
+  // The modifiers as keys of their own: command, shift and option.
+  let held = [(55, CGEventFlags.maskCommand), (56, .maskShift), (58, .maskAlternate)].filter { flags.contains($0.1) }
+  var now = CGEventFlags()
+  for (key, bit) in held { now.insert(bit); let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: true); e?.flags = CGEventFlags(rawValue: now.rawValue | (key == 55 ? 8 : key == 56 ? 2 : 32)); post(e) }
+  defer { for (key, bit) in held.reversed() { now.remove(bit); let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: false); e?.flags = now; post(e) } }
   for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down); if flags.rawValue != 0 { e?.flags = flags }; post(e) }
 default:
   let at = CGPoint(x: Double(a[2])!, y: Double(a[3])!), button: CGMouseButton = a[1] == "right" ? .right : .left
@@ -73,9 +78,19 @@ check "the shortcut pauses" $(grep -c '"Paused": 1' "$HOME/Library/Application S
 rests "while paused"
 click $((X + 757)) $((Y + 16))
 check "closing hides the window" $([ -z "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
-open "$app"; sleep 1.5
-check "opening it again brings it back" $([ -n "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
 kill -0 $id 2>/dev/null; check "it still runs" $((! $?))
 ps -o rss=,time= -p $id | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
-kill $id; cat "$out/app.log"
+"$app/Contents/MacOS/khotkhot"; sleep 1
+check "a second start brings it back" $([ -n "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
+kill $id; cat "$out/app.log"; sleep 1
+# The way people start it. It asks for its permission then.
+open "$app"; sleep 5; picture 10-opened
+id=$(pgrep -x khotkhot); echo "running: $id"
+shown() { /tmp/windows "$id" | awk '$4==780'; }
+check "it opens like other apps" $([ -n "$(shown)" ] && echo 1 || echo 0)
+read -r _ X Y W H <<< "$(shown | head -1)"
+click $((X + 757)) $((Y + 16)); check "it closes" $([ -z "$(shown)" ] && echo 1 || echo 0)
+open "$app"; sleep 2; picture 11-again; echo "running: $(pgrep -x khotkhot)"
+check "opening it again brings it back" $([ -n "$(shown)" ] && echo 1 || echo 0)
+osascript -e 'quit app "KhotKhot"' & sleep 2; check "it quits when asked" $(pgrep -x khotkhot > /dev/null && echo 0 || echo 1)
 exit $fail

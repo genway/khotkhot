@@ -217,8 +217,9 @@ pub fn settings() -> PathBuf {
     library("Application Support")
 }
 
+/// Not the folder for temporary files, which is another one for programs that a terminal starts.
 pub fn runtime() -> PathBuf {
-    env::temp_dir()
+    library("Application Support/khotkhot")
 }
 
 fn startup_file() -> PathBuf {
