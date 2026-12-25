@@ -68,7 +68,7 @@ impl Speaker {
             let waiting = Waiting { most: bytes(FRAMES * 4), target: bytes(FRAMES * 2), first: bytes(FRAMES), least: bytes(FRAMES), record: u32::MAX };
             let (name, about) = (c"KhotKhot".as_ptr(), c"Keyboard sounds".as_ptr());
             let stream = new(null(), name, 1, null(), about, &sample, null(), &waiting, std::ptr::null_mut());
-            (!stream.is_null()).then_some(Speaker::Pulse(stream, write, free))
+            (!stream.is_null()).then(|| Speaker::Pulse(stream, write, free))
         }
     }
 

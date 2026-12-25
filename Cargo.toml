@@ -32,6 +32,9 @@ symphonia = { version = "0.5", default-features = false, features = ["aac", "adp
 [target.'cfg(target_os = "linux")'.dependencies]
 accesskit_unix = "0.14"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = "0.19"
+
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 features = [

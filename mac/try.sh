@@ -1,0 +1,63 @@
+#!/bin/bash
+# Starts the app, clicks and types in it, and takes pictures. For the build machines of GitHub.
+# Usage: mac/try.sh <KhotKhot.app> <folder for the pictures>
+set -u
+app=$1; out=$2; mkdir -p "$out"
+fail=0
+check() { if [ "$2" = 1 ]; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
+picture() { screencapture -x "$out/$1.png"; }
+csrutil status; sw_vers -productVersion
+"$app/Contents/MacOS/khotkhot" > "$out/app.log" 2>&1 & id=$!
+sleep 6
+picture 1-start
+kill -0 $id 2>/dev/null; check "it runs" $((! $?))
+# Sizes and places of its windows, from the window server.
+cat > /tmp/windows.swift <<'S'
+import CoreGraphics
+let id = Int(CommandLine.arguments[1])!
+let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
+for w in list where (w["kCGWindowOwnerPID"] as! Int) == id {
+  let b = w["kCGWindowBounds"] as! [String: Any]
+  print(w["kCGWindowLayer"]!, b["X"]!, b["Y"]!, b["Width"]!, b["Height"]!)
+}
+S
+cat > /tmp/act.swift <<'S'
+import CoreGraphics
+import Foundation
+// act click x y | act key code [flags] | act move x y
+let a = CommandLine.arguments
+func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(120000) }
+switch a[1] {
+case "key":
+  let code = CGKeyCode(Int(a[2])!), flags = CGEventFlags(rawValue: a.count > 3 ? UInt64(a[3])! : 0)
+  for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down); if flags.rawValue != 0 { e?.flags = flags }; post(e) }
+default:
+  let at = CGPoint(x: Double(a[2])!, y: Double(a[3])!), button: CGMouseButton = a[1] == "right" ? .right : .left
+  post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left))
+  if a[1] != "move" {
+    post(CGEvent(mouseEventSource: nil, mouseType: a[1] == "right" ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: at, mouseButton: button))
+    post(CGEvent(mouseEventSource: nil, mouseType: a[1] == "right" ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: at, mouseButton: button))
+  }
+}
+S
+swiftc -O -o /tmp/windows /tmp/windows.swift 2>&1 | grep error; swiftc -O -o /tmp/act /tmp/act.swift 2>&1 | grep error
+/tmp/windows $id
+read -r _ X Y W H <<< "$(/tmp/windows $id | awk '$4==780' | head -1)"
+echo "window at $X,$Y of ${W}x$H"
+check "the window has its size" $([ "${W:-0}" = 780 ] && [ "${H:-0}" = 590 ] && echo 1 || echo 0)
+click() { /tmp/act click "$1" "$2"; sleep "${3:-1}"; }
+click $((X + 645)) $((Y + 68)); picture 2-settings
+page() { click $((X + 110)) $((Y + 131 + 36 * $1)); }
+page 1; click $((X + 720)) $((Y + 140)) 1.5; picture 3-strokes
+/tmp/act key 40; sleep 0.3; picture 4-key
+page 2; click $((X + 720)) $((Y + 140)); picture 5-pointer
+for n in 3 4 5 7 8; do page $n; picture 6-page$n; done
+# Option, Shift and K pause.
+/tmp/act key 40 655360; sleep 1; picture 7-paused
+grep -o '"Paused": [01]' "$HOME/Library/Application Support/khotkhot/settings.json"
+check "the shortcut pauses" $(grep -c '"Paused": 1' "$HOME/Library/Application Support/khotkhot/settings.json")
+/tmp/windows $id
+kill -0 $id 2>/dev/null; check "it still runs" $((! $?))
+ps -o rss=,time= -p $id | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
+kill $id; cat "$out/app.log"
+exit $fail

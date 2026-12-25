@@ -8,9 +8,11 @@ use accesskit::ActivationHandler;
 #[cfg(windows)]
 pub use accesskit_windows::{Adapter, QueuedEvents};
 #[cfg(unix)]
-mod unix;
+#[cfg_attr(target_os = "linux", path = "access/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "access/mac.rs")]
+mod reader;
 #[cfg(unix)]
-pub use unix::{Adapter, QueuedEvents};
+pub use reader::{Adapter, QueuedEvents};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 

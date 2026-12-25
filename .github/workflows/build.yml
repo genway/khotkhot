@@ -59,12 +59,34 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils fonts-noto-core
       - run: xvfb-run -a cargo test --workspace
-      - run: cargo build --release
-      - run: linux/try.sh target/release/khotkhot out
+      - if: always()
+        run: cargo build --release
+      - if: always()
+        run: linux/try.sh target/release/khotkhot out
       - if: always()
         run: mkdir -p out && cp target/release/khotkhot out/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linux-${{ matrix.name }}
+          path: out
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo test --workspace
+      - if: always()
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - if: always()
+        run: mac/bundle.sh out
+      - if: always()
+        run: mac/try.sh out/KhotKhot.app out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac
           path: out
