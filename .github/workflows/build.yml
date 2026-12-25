@@ -43,3 +43,28 @@ jobs:
         with:
           name: windows-arm64
           path: out
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: ubuntu-22.04, name: x64 }
+          - { machine: ubuntu-22.04-arm, name: arm64 }
+    runs-on: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils fonts-noto-core
+      - run: xvfb-run -a cargo test --workspace
+      - run: cargo build --release
+      - run: linux/try.sh target/release/khotkhot out
+      - if: always()
+        run: mkdir -p out && cp target/release/khotkhot out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ matrix.name }}
+          path: out

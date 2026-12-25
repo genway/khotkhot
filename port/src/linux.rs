@@ -309,6 +309,11 @@ pub fn is_wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
 }
 
+/// Whether the system itself notices shortcuts from `grab`.
+pub fn grabs() -> bool {
+    !is_wayland()
+}
+
 /// Whether windows can be see-through and have round corners.
 pub fn is_composited() -> bool {
     with(|server| Ok(server.depth == 32 && server.link.get_selection_owner(server.atoms._NET_WM_CM_S0)?.reply()?.owner != NONE)).unwrap_or(false)

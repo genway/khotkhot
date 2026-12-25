@@ -64,12 +64,36 @@ fn post(message: u32, wparam: usize, lparam: isize) {
     let _ = unsafe { PostMessageW(HWND(WINDOW.load(Relaxed) as _), message, WPARAM(wparam), LPARAM(lparam)) };
 }
 
+/// Notices Alt and Shift with a key, where the system does not do so itself.
+fn watch_shortcuts(what: Heard) {
+    static HELD: AtomicU32 = AtomicU32::new(0);
+    let Heard::Key(scan, down) = what else { return };
+    let bit = match scan {
+        0x38 | 0x138 => 1,
+        0x2A | 0x36 => 2,
+        // Ctrl or the Super key make it another shortcut.
+        0x1D | 0x11D | 0x15B | 0x15C => 4,
+        _ => {
+            static LAST: AtomicU32 = AtomicU32::new(0);
+            let again = LAST.swap(if down { scan as u32 } else { 0 }, Relaxed) == scan as u32;
+            if let Some(id) = port::shortcut_of(scan).filter(|_| down && !again && HELD.load(Relaxed) == 3) {
+                post(WM_HOTKEY, id, 0);
+            }
+            return;
+        }
+    };
+    if down { HELD.fetch_or(bit, Relaxed) } else { HELD.fetch_and(!bit, Relaxed) };
+}
+
 fn heard(what: Heard) {
     let click = |button: usize| {
         let mut at = POINT::default();
         let _ = unsafe { GetCursorPos(&mut at) };
         post(CLICK, button, at.x as u32 as isize | (at.y as isize) << 32);
     };
+    if !os::grabs() {
+        watch_shortcuts(what);
+    }
     match what {
         Heard::Key(_, true) if locked() > 0 => {}
         Heard::Key(scan, down) => post(KEY, scan as usize, down as isize),

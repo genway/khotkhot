@@ -388,6 +388,7 @@ pub const TABS: [(&str, &str); 9] = [
 pub const STROKES: usize = 1;
 pub const POINTER: usize = 2;
 pub const APPEARANCE: usize = 3;
+const APP: usize = 4;
 const EXTRAS: usize = 5;
 const QUIET_APPS: usize = 6;
 const SCREENS: usize = 7;
@@ -460,7 +461,11 @@ fn board_keys() -> &'static [BoardKey] {
         "tab:1.5 q w e r t y u i o p [ ] \\:2",
         "capsLock:1.75 a s d f g h j k l ; ' enter:2.75",
         "shiftLeft:2.25 z x c v b n m , . / shiftRight:1.25 arrUp:2",
-        "ctrlLeft:1.25 command:1.25 optionLeft:1.25 space:5.75 optionRight fn ctrlRight arrLeft arrDown arrRight",
+        if keys::MAC {
+            "fn ctrlLeft:1.1 optionLeft:1.1 command:1.35 space:5.25 commandRight:1.35 optionRight:1.1 arrLeft arrDown arrRight"
+        } else {
+            "ctrlLeft:1.25 command:1.25 optionLeft:1.25 space:5.75 optionRight fn ctrlRight arrLeft arrDown arrRight"
+        },
     ];
     KEYS.get_or_init(|| {
         let mut list = Vec::new();
@@ -532,9 +537,11 @@ impl App {
                 EXTRAS => 12..CHOICES.len(),
                 _ => 6..12,
             };
-            for i in flags {
+            // Only Windows dings at keys that go nowhere.
+            let shown = flags.clone().filter(|&i| cfg!(windows) || CHOICES[i].flag != Flag::Ding);
+            for (n, i) in shown.enumerate() {
                 let choice = &CHOICES[i];
-                items.push(item(Id::Flag(choice.flag), flag_area(i), Kind::Switch(self.settings.get(choice.flag)), choice.title));
+                items.push(item(Id::Flag(choice.flag), flag_area(flags.start + n), Kind::Switch(self.settings.get(choice.flag)), choice.title));
             }
             items.extend(self.stage_items());
             if self.tab == APPEARANCE {
@@ -542,7 +549,7 @@ impl App {
                     let area = rect(CONTENT.x + 111.2 * (i % 5) as f32, 112.0 + 94.0 * (i / 5) as f32, 99.2, 82.0);
                     items.push(item(Id::Theme(i as u32), area, Kind::Radio(self.settings.theme == i as u32), &format!("{name} theme")));
                 }
-                for (i, name) in BACKDROPS.iter().enumerate() {
+                for (i, name) in BACKDROPS.iter().enumerate().filter(|_| cfg!(windows)) {
                     let area = rect(CONTENT.x + 139.0 * i as f32, 334.0, 127.0, 84.0);
                     items.push(item(Id::Backdrop(i as u32), area, Kind::Radio(self.settings.backdrop == i as u32), &format!("{name} background")));
                 }
@@ -780,7 +787,7 @@ impl App {
         if self.settings.get(Flag::Shortcut) && self.shortcut_ready {
             pen.outline(rect(540.0, 519.0, 72.0, 20.0), 5.0, theme.line, 1.0);
             footer(400.0, 134.0, "Press", Align::Right, theme.secondary);
-            footer(540.0, 72.0, "Alt+Shift+K", Align::Center, theme.ink);
+            footer(540.0, 72.0, if keys::MAC { "⌥⇧K" } else { "Alt+Shift+K" }, Align::Center, theme.ink);
             footer(612.0, 138.0, "to turn sounds on or off", Align::Right, theme.secondary);
         }
         for item in self.items_of(view).iter().filter(|item| item.area.y > deck.y && near(item.id, item.area, area)) {
@@ -940,7 +947,7 @@ impl App {
         match self.tab {
             STROKES | POINTER => self.draw_stage(pen, theme, part),
             APPEARANCE => {
-                for (y, text) in [(82.0, "Theme"), (304.0, "Background")] {
+                for (y, text) in [(82.0, "Theme"), (304.0, "Background")].into_iter().take(if cfg!(windows) { 2 } else { 1 }) {
                     pen.text(text, rect(CONTENT.x, y, 200.0, 22.0), 14.0, 700, Align::Left, theme.ink);
                 }
                 let row = rect(CONTENT.x, 430.0, CONTENT.w, 56.0);
@@ -985,7 +992,7 @@ impl App {
                 draw_logo(pen, (222.0, 97.0), 46.0);
                 let line = |x, y, text, size, weight, ink| pen.text(text, rect(x, y, 440.0, 24.0), size, weight, Align::Left, ink);
                 line(284.0, 97.0, concat!("KhotKhot ", env!("CARGO_PKG_VERSION")), 15.0, 700, theme.ink);
-                line(284.0, 119.0, "Keyboard sounds for every Windows program, built with Rust", 13.0, 400, theme.secondary);
+                line(284.0, 119.0, if cfg!(windows) { "Keyboard sounds for every Windows program, built with Rust" } else { "Keyboard sounds for every program, built with Rust" }, 13.0, 400, theme.secondary);
                 pen.path(HEART, (222.0, 215.0), (12.0, 11.0), Fill::Color(BRIGHT));
                 line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
                 self.card(pen, UPDATES, 12.0);
@@ -1002,7 +1009,7 @@ impl App {
                 self.draw_segments(pen, theme, MODES, Id::Updates(false), (self.settings.updates as u32, 2));
             }
             _ => {
-                let mut rows = 6;
+                let mut rows = if cfg!(unix) && self.tab == APP { 5 } else { 6 };
                 if self.tab == EXTRAS {
                     rows = 4;
                     let detail = match hook::locked() {
@@ -1401,6 +1408,24 @@ fn draw_logo_at(pen: &Pen, (x, y): (f32, f32), size: f32, travel: f32, waves: [f
     }
 }
 
+/// The sign on the command key of a Mac.
+pub const COMMAND: &str = "M7,7 H13 V13 H7 Z M7,7 H5 Q3,7 3,5 3,3 5,3 7,3 7,5 V7 M13,7 V5 Q13,3 15,3 17,3 17,5 17,7 15,7 H13 M13,13 H15 Q17,13 17,15 17,17 15,17 13,17 13,15 V13 M7,13 V15 Q7,17 5,17 3,17 3,15 3,13 5,13 H7";
+
+/// What a Mac writes on the keys that have more than a letter. Backspace is called delete there, and Enter return.
+fn mac_word(name: &str) -> Option<&'static str> {
+    let word = match name {
+        _ if !keys::MAC => return None,
+        "ctrlLeft" | "ctrlRight" => "control",
+        "optionLeft" | "optionRight" => "option",
+        "command" | "commandRight" => "command",
+        "backspace" => "delete",
+        "enter" => "return",
+        "capsLock" => "caps lock",
+        _ => return None,
+    };
+    Some(word)
+}
+
 fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover: f32) {
     let (cap, ink) = match name {
         "enter" | "backspace" => (&ACCENT_CAP, 0xfff6e6ff),
@@ -1422,14 +1447,26 @@ fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover
         pen.glint(face, 7.0, theme.key_glint);
 
         let icon = match name {
+            "enter" | "backspace" if keys::MAC => "",
             "enter" => "M17 4v8H4.5M8 7l-5 5 5 5",
             "backspace" => "M7 4H18V16H7L1.5 10ZM10 8l4 4m0-4-4 4",
+            "ctrlLeft" | "ctrlRight" if keys::MAC => "M5 12l5-5 5 5",
+            "optionLeft" | "optionRight" if keys::MAC => "M3 5h4.5l5 10H17M12.5 5H17",
+            "command" | "commandRight" if keys::MAC => COMMAND,
             "arrLeft" => "M17 10H3m6-6-6 6 6 6",
             "arrRight" => "M3 10h14m-6-6 6 6-6 6",
             "arrUp" => "M10 17V3m-6 6 6-6 6 6",
             "arrDown" => "M10 3v14m-6-6 6 6 6-6",
             _ => "",
         };
+        if let Some(word) = mac_word(name) {
+            // As on the real ones: the word below its sign.
+            if !icon.is_empty() {
+                pen.line(icon, (face.x + face.w / 2.0 - 6.0, face.y + 1.5), 0.6, ink, 1.5);
+            }
+            let line = if icon.is_empty() { face } else { face.inset(0.0, 12.0, 0.0, 0.0) };
+            return pen.text(word, line, 9.5, 600, Align::Center, ink);
+        }
         if !icon.is_empty() {
             let at = (face.x + face.w / 2.0 - 9.0, face.y + face.h / 2.0 - 9.0);
             return pen.line(icon, at, 0.9, ink, 1.7);
@@ -1439,7 +1476,7 @@ fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover
             "shiftLeft" | "shiftRight" => ("shift", 11.0, 600),
             "ctrlLeft" | "ctrlRight" => ("ctrl", 11.0, 600),
             "optionLeft" | "optionRight" => ("alt", 11.0, 600),
-            "command" => ("win", 11.0, 600),
+            "command" | "commandRight" => (if cfg!(windows) { "win" } else { "super" }, 11.0, 600),
             "space" => return,
             "-" => ("−", 15.0, 700),
             _ if name.len() > 1 => (name, 11.0, 600),

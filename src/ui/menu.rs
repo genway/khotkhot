@@ -2,7 +2,9 @@
 //! with the types of sound and the sounds of one type.
 
 use super::*;
-use crate::access::{self, Adapter, Handler, Ready};
+#[cfg(windows)]
+use crate::access::Ready;
+use crate::access::{self, Adapter, Handler};
 use crate::draw::{Canvas, Tools};
 use crate::motion::{self, Motion};
 use crate::{HIDE_MENU, open, shell, with};

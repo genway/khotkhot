@@ -15,12 +15,18 @@ const SCAN_CODES: [&str; 69] = [
     "*", "optionLeft", "space", "capsLock", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10",
 ];
 #[rustfmt::skip]
-const EXTRA_CODES: [(u16, &str); 17] = [
+const EXTRA_CODES: [(u16, &str); 18] = [
     (0x4E, "+"), (0x57, "f11"), (0x58, "f12"), (0x11C, "enter"), (0x138, "optionRight"),
     (0x147, "home"), (0x148, "arrUp"), (0x149, "pgUp"), (0x14B, "arrLeft"), (0x14D, "arrRight"),
-    (0x14F, "end"), (0x150, "arrDown"), (0x151, "pgDn"), (0x15B, "command"),
+    (0x14F, "end"), (0x150, "arrDown"), (0x151, "pgDn"), (0x15B, "command"), (0x15C, "commandRight"),
     (0x11D, "ctrlRight"), (0x153, "delete"), (0x163, "fn"),
 ];
+
+/// Keys have other names, places and signs on a Mac.
+pub const MAC: bool = cfg!(target_os = "macos");
+/// The names of Ctrl and of the key with the sign of the system.
+pub const CTRL: &str = if MAC { "control" } else { "Ctrl" };
+pub const SYSTEM: &str = if MAC { "command" } else if cfg!(windows) { "Win" } else { "Super" };
 
 /// What the knob on many keyboards sends for each step that it turns, and what volume keys send.
 pub const VOLUME_DOWN: u16 = 0x12E;
@@ -136,9 +142,10 @@ mod tests {
         for (key, side) in website {
             assert!((position(scan(key)) - side).abs() < 1e-6, "{key}: {}", position(scan(key)));
         }
-        for row in ["esc f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12", "shiftLeft , . / shiftRight arrUp", "command optionLeft space optionRight fn ctrlRight"] {
+        let front = if MAC { "fn ctrlLeft optionLeft command space commandRight" } else { "command optionLeft space optionRight fn ctrlRight" };
+        for row in ["esc f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12", "shiftLeft , . / shiftRight arrUp", front] {
             let sides: Vec<f32> = row.split(' ').map(|key| position(scan(key))).collect();
-            assert!(sides.is_sorted() && sides[0] < -0.8 && sides[sides.len() - 1] == 1.0, "{row}: {sides:?}");
+            assert!(sides.is_sorted() && sides[0] < -0.8 && (sides[sides.len() - 1] == 1.0 || MAC), "{row}: {sides:?}");
         }
         assert_eq!([0x4D, 0x11C, 0x153, 0x56].map(position), [1.0, 1.0, 1.0, -1.0], "keys that are not drawn");
     }

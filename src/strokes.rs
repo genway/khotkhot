@@ -4,7 +4,7 @@ use crate::dials::{Colors, Dial, Dials, from_hue};
 use crate::draw::{Align, Fill, Pen, Rect, Tools, rect};
 use crate::hook;
 use crate::keys;
-use crate::ui::{BLACK, WHITE, mix};
+use crate::ui::{self, BLACK, WHITE, mix};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,14 @@ pub struct Stroke {
 }
 
 const SHIFT: &str = "M10,3 L17,10 H13 V16 H7 V10 H3 Z";
-const WINDOWS: &str = "M3,3 H9.3 V9.3 H3 Z M10.7,3 H17 V9.3 H10.7 Z M3,10.7 H9.3 V17 H3 Z M10.7,10.7 H17 V17 H10.7 Z";
+/// The sign of Windows, the loops of a Mac, or a diamond, which many Linux desktops use.
+const SYSTEM: &str = if keys::MAC {
+    ui::COMMAND
+} else if cfg!(windows) {
+    "M3,3 H9.3 V9.3 H3 Z M10.7,3 H17 V9.3 H10.7 Z M3,10.7 H9.3 V17 H3 Z M10.7,10.7 H17 V17 H10.7 Z"
+} else {
+    "M10,2.5 L17.5,10 10,17.5 2.5,10 Z M10,7 L13,10 10,13 7,10 Z"
+};
 const POINTER: &str = "M5,8 Q5,2.5 10,2.5 15,2.5 15,8 V12 Q15,17.5 10,17.5 5,17.5 5,12 Z M5,9 H15 M10,2.5 V9";
 const WHEEL: &str = "M5,8 Q5,2.5 10,2.5 15,2.5 15,8 V12 Q15,17.5 10,17.5 5,17.5 5,12 Z M10,6 V9.5";
 
@@ -60,16 +67,16 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
         0x52 | 0x152 => ("Ins", ""),
         0x15D => ("Menu", "M4,5 H16 M4,10 H16 M4,15 H16"),
         _ => match keys::name(key).unwrap_or_default() {
-            "esc" => ("Esc", ""),
+            "esc" => (if keys::MAC { "esc" } else { "Esc" }, ""),
             "tab" => ("Tab", "M3,7 H15 M11,3 L15,7 11,11 M17,2.5 V11.5"),
             "capsLock" => ("Caps", "M10,2 L17,9 H13 V13 H7 V9 H3 Z M7,16.5 H13"),
-            "shiftLeft" | "shiftRight" => ("Shift", SHIFT),
-            "ctrlLeft" | "ctrlRight" => ("Ctrl", "M4,12 L10,6 16,12"),
-            "optionLeft" | "optionRight" => ("Alt", "M3,5 H7.5 L12.5,15 H17 M12.5,5 H17"),
-            "command" => ("Win", WINDOWS),
+            "shiftLeft" | "shiftRight" => (if keys::MAC { "shift" } else { "Shift" }, SHIFT),
+            "ctrlLeft" | "ctrlRight" => (keys::CTRL, "M4,12 L10,6 16,12"),
+            "optionLeft" | "optionRight" => (if keys::MAC { "option" } else { "Alt" }, "M3,5 H7.5 L12.5,15 H17 M12.5,5 H17"),
+            "command" | "commandRight" => (keys::SYSTEM, SYSTEM),
             "fn" => ("Fn", ""),
-            "enter" => ("Enter", "M17,4 V12 H4.5 M8,7 L3,12 8,17"),
-            "backspace" => ("Back", "M7,4 H18 V16 H7 L1.5,10 Z M10,8 L14,12 M14,8 L10,12"),
+            "enter" => (if keys::MAC { "return" } else { "Enter" }, "M17,4 V12 H4.5 M8,7 L3,12 8,17"),
+            "backspace" => (if keys::MAC { "delete" } else { "Back" }, "M7,4 H18 V16 H7 L1.5,10 Z M10,8 L14,12 M14,8 L10,12"),
             "delete" => ("Del", "M13,4 H2 V16 H13 L18.5,10 Z M6,8 L10,12 M10,8 L6,12"),
             "space" => ("Space", "M3,8.5 V13 H17 V8.5"),
             "arrLeft" => ("", "M17,10 H3 M9,4 L3,10 9,16"),
@@ -99,7 +106,7 @@ fn rank(key: u16) -> Option<usize> {
         "ctrlLeft" | "ctrlRight" => Some(0),
         "shiftLeft" | "shiftRight" => Some(1),
         "optionLeft" | "optionRight" => Some(2),
-        "command" => Some(3),
+        "command" | "commandRight" => Some(3),
         _ => None,
     }
 }
@@ -935,7 +942,7 @@ mod tests {
         let [k, h] = ["k", "h"].map(keys::scan);
         // Shift comes first by hand, but Ctrl is first in a shortcut.
         let chord = [&[(true, SHIFT), (true, CTRL)][..], &tap(k), &tap(k), &tap(h), &[(false, CTRL), (false, SHIFT)]].concat();
-        let two = |last: String| vec!["Ctrl".to_owned(), "Shift".into(), last.to_uppercase()];
+        let two = |last: String| vec![keys::CTRL.to_owned(), "Shift".into(), last.to_uppercase()];
         assert_eq!(shown(&dials, &chord), [two(format!("{}×2", letter("k"))), two(letter("h"))]);
 
         let word = [&[(true, SHIFT)][..], &tap(k), &[(false, SHIFT)], &tap(h), &tap(0x39), &tap(h), &tap(0x0E), &tap(0x0E)].concat();

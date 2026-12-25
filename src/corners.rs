@@ -107,7 +107,9 @@ mod tests {
             assert_eq!((place.right - place.left, place.bottom - place.top), (size, size));
             assert!(if corner.right { place.right == area.right } else { place.left == area.left });
             assert!(if corner.bottom { place.bottom == area.bottom } else { place.top == area.top });
+            #[cfg(windows)]
             let style = WINDOW_EX_STYLE(unsafe { GetWindowLongW(corner.window, GWL_EXSTYLE) } as u32);
+            #[cfg(windows)]
             assert!(style.contains(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE));
         }
         let window = corners.list[0].window;

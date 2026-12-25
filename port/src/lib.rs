@@ -521,6 +521,15 @@ pub mod Win32 {
                     os::pump(wait.map(|due| due.saturating_duration_since(Instant::now())));
                 }
             }
+            #[derive(Clone, Copy)]
+            pub struct PEEK_MESSAGE_REMOVE_TYPE;
+            pub const PM_REMOVE: PEEK_MESSAGE_REMOVE_TYPE = PEEK_MESSAGE_REMOVE_TYPE;
+            /// Like `GetMessageW`, but does not wait.
+            pub unsafe fn PeekMessageW(to: *mut MSG, _: Option<HWND>, _: u32, _: u32, _: PEEK_MESSAGE_REMOVE_TYPE) -> BOOL {
+                os::pump(Some(Duration::ZERO));
+                let next = crate::queue().pop_front().or_else(crate::unpainted).or_else(crate::due);
+                next.inspect(|message| unsafe { *to = *message }).is_some().into()
+            }
             pub unsafe fn TranslateMessage(_: *const MSG) -> BOOL {
                 true.into()
             }
@@ -597,7 +606,8 @@ fn shortcut(id: usize, scan: u16, on: bool) {
     list.extend(on.then_some((id, scan)));
 }
 
-fn shortcut_of(scan: u16) -> Option<usize> {
+/// The number of the shortcut that a key is a part of.
+pub fn shortcut_of(scan: u16) -> Option<usize> {
     let list = SHORTCUTS.lock().unwrap_or_else(|broken| broken.into_inner());
     list.iter().find(|(_, key)| *key == scan).map(|(id, _)| *id)
 }

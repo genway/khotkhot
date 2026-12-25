@@ -2,7 +2,9 @@
 
 use crate::App;
 use crate::ui::{Id, Item, Kind, TOP, View};
-use accesskit::{Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Live, Node, NodeId, Rect, Role, Toggled, Tree, TreeUpdate};
+use accesskit::{Action, ActionData, ActionHandler, ActionRequest, Live, Node, NodeId, Rect, Role, Toggled, Tree, TreeUpdate};
+#[cfg(windows)]
+use accesskit::ActivationHandler;
 #[cfg(windows)]
 pub use accesskit_windows::{Adapter, QueuedEvents};
 #[cfg(unix)]
@@ -46,8 +48,10 @@ impl ActionHandler for Handler {
 }
 
 /// Hands over a tree that was made before the request.
+#[cfg(windows)]
 pub struct Ready(pub Option<TreeUpdate>);
 
+#[cfg(windows)]
 impl ActivationHandler for Ready {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.0.take()
