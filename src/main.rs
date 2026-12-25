@@ -1796,6 +1796,36 @@ mod tests {
     }
 
     #[test]
+    fn nothing_moves_once_the_keys_have_left() {
+        let mut app = app();
+        app.settings.dials.reset(false);
+        app.settings.dials.set(Dial::Shown, 1);
+        app.settings.dials.set(Dial::Stay, 5);
+        app.restage();
+        let k = keys::scan("k");
+        app.typed(k, true, 0);
+        app.typed(k, false, 50);
+        APP.set(Some(app));
+        let count = |ms| {
+            let (mut counted, end) = (Vec::new(), Instant::now() + std::time::Duration::from_millis(ms));
+            let mut message = MSG::default();
+            while Instant::now() < end {
+                if unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    counted.push((message.message, message.wParam.0));
+                    unsafe { DispatchMessageW(&message) };
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            counted
+        };
+        assert!(count(3000).len() > 5, "the key came and went");
+        let rest = count(1000);
+        drop(APP.take());
+        assert!(rest.len() < 5, "{} messages, first {:x?}", rest.len(), &rest[..5]);
+    }
+
+    #[test]
     fn keys_on_the_screen_can_be_changed_and_seen() {
         let mut app = app();
         app.settings.dials.reset(false);
