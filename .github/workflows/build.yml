@@ -102,7 +102,12 @@ jobs:
           path: out
 
   mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first is for Apple chips, and the second for Intel. Both build for all Macs.
+        machine: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -124,5 +129,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac
+          name: ${{ matrix.machine }}
           path: out
