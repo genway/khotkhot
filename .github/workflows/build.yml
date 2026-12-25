@@ -13,6 +13,7 @@ env:
 
 jobs:
   windows-arm:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only windows)') }}
     runs-on: windows-11-arm
     env:
       # No Visual C++ files are needed beside the program.
@@ -57,6 +58,7 @@ jobs:
           path: out
 
   linux:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only linux)') }}
     strategy:
       fail-fast: false
       matrix:
@@ -82,13 +84,19 @@ jobs:
       - if: always()
         run: linux/try.sh target/release/khotkhot out
       - if: always()
-        run: xvfb-run -a dbus-run-session linux/try-wayland.sh target/release/khotkhot out
+        # Helpers of the desktop that stay behind would keep this open, so they get a file to write to.
+        run: |
+          timeout 60 xvfb-run -a dbus-run-session linux/try-wayland.sh target/release/khotkhot out > out/try-wayland.txt 2>&1 < /dev/null && done=0 || done=$?
+          cat out/try-wayland.txt
+          exit $done
       - if: always()
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08
           linux/bundle.sh out flatpak
-          xvfb-run -a dbus-run-session linux/try-flatpak.sh out/*.flatpak out
+          timeout 90 xvfb-run -a dbus-run-session linux/try-flatpak.sh out/*.flatpak out > out/try-flatpak.txt 2>&1 < /dev/null && done=0 || done=$?
+          cat out/try-flatpak.txt
+          exit $done
       - if: always()
         run: |
           sudo apt-get install -qy --no-install-recommends ./out/*.deb
@@ -102,6 +110,7 @@ jobs:
           path: out
 
   mac:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only mac)') }}
     strategy:
       fail-fast: false
       matrix:
