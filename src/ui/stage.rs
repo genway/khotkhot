@@ -1,7 +1,7 @@
 //! The settings pages for the keys and the mouse on the screen, and what is shown there.
 
 use super::*;
-use crate::corners::screens;
+use crate::layer::screens;
 use crate::cursor;
 use crate::dials::{CURSORS, CUSTOM, Colors, Dials, MOTIONS, PAINTS, PAIRS, SHAPES, SIDES, STYLES, TAPS, from_hue, range, to_hue};
 use crate::front;

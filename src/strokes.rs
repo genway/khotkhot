@@ -2,12 +2,11 @@
 
 use crate::dials::{Colors, Dial, Dials, from_hue};
 use crate::draw::{Align, Fill, Pen, Rect, Tools, rect};
+use crate::hook;
 use crate::keys;
 use crate::ui::{BLACK, WHITE, mix};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Mouse buttons are numbered from here, in the order of `hook::CLICK`.
 pub const MOUSE: u16 = 0x1000;
@@ -85,36 +84,13 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
                 return Stroke { key, label: name.to_uppercase(), icon: "", text: false };
             }
             _ => {
-                let typed = typed(key, shift);
+                let typed = hook::typed(key, shift);
                 let text = typed.is_some();
-                return Stroke { key, label: typed.unwrap_or_else(|| given_name(key)), icon: "", text };
+                return Stroke { key, label: typed.unwrap_or_else(|| hook::given_name(key)), icon: "", text };
             }
         },
     };
     Stroke { key, label: label.into(), icon, text: label == "Space" }
-}
-
-/// What a key writes, without disturbing accents that wait for their letter.
-fn typed(key: u16, shift: bool) -> Option<String> {
-    unsafe {
-        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
-        let code = if key >= 0x100 { 0xE000 | key as u32 & 0xff } else { key as u32 };
-        let virtual_key = MapVirtualKeyExW(code, MAPVK_VSC_TO_VK_EX, layout);
-        let mut state = [0; 256];
-        state[VK_SHIFT.0 as usize] = if shift { 0x80 } else { 0 };
-        state[VK_CAPITAL.0 as usize] = GetKeyState(VK_CAPITAL.0 as i32) as u8 & 1;
-        let mut units = [0; 8];
-        let count = ToUnicodeEx(virtual_key, code, &state, &mut units, 1 << 2, layout).unsigned_abs() as usize;
-        let text = String::from_utf16(&units[..count.min(8)]).ok()?;
-        (!text.is_empty() && !text.chars().any(|c| c.is_control() || c.is_whitespace())).then_some(text)
-    }
-}
-
-/// The name that Windows has for a key.
-fn given_name(key: u16) -> String {
-    let mut units = [0; 32];
-    let count = unsafe { GetKeyNameTextW(((key as i32 & 0xff) << 16) | ((key as i32 >> 8 & 1) << 24), &mut units) };
-    if count > 0 { String::from_utf16_lossy(&units[..count as usize]) } else { "Key".into() }
 }
 
 /// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win.
@@ -134,8 +110,7 @@ fn is_shift(key: u16) -> bool {
 
 /// Whether Windows says that a modifier is down.
 fn really_down(key: u16) -> bool {
-    let codes: &[VIRTUAL_KEY] = [&[VK_CONTROL][..], &[VK_SHIFT], &[VK_MENU], &[VK_LWIN, VK_RWIN]][rank(key).unwrap_or(0)];
-    codes.iter().any(|code| unsafe { GetAsyncKeyState(code.0 as i32) } < 0)
+    rank(key).is_some_and(hook::is_down)
 }
 
 /// A key with a name, for pictures of the styles.

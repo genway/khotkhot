@@ -1,12 +1,9 @@
 //! Rounds the corners of every screen with small black windows that the mouse goes through. The idea is from Arco by Gleptech.
 
-use std::mem::size_of;
+use crate::layer::{self, create, screens};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
+use windows::core::Result;
 
 /// The largest radius, in pixels of an unscaled screen.
 pub const LARGEST: u32 = 40;
@@ -47,7 +44,7 @@ impl Corners {
         }
         for corner in &self.list {
             // A failure leaves a corner square, and the next change tries again.
-            let _ = unsafe { corner.paint(radius * corner.scale) };
+            let _ = corner.paint(radius * corner.scale);
         }
     }
 
@@ -71,26 +68,6 @@ impl Drop for Corners {
     }
 }
 
-/// The place of each screen, and its scale.
-pub fn screens() -> Vec<(RECT, f32)> {
-    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, area: *mut RECT, list: LPARAM) -> BOOL {
-        let (mut dpi, mut same) = (96, 96);
-        unsafe {
-            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-            (*(list.0 as *mut Vec<(RECT, f32)>)).push((*area, dpi as f32 / 96.0));
-        }
-        TRUE
-    }
-    let mut list = Vec::new();
-    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut list as *mut _ as isize)) };
-    list
-}
-
-pub fn create() -> Result<HWND> {
-    let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    unsafe { CreateWindowExW(style, w!("Static"), None, WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, None, None, GetModuleHandleW(None)?, None) }
-}
-
 /// How much of a pixel is outside the circle, counted from the tip of the corner.
 fn cover(x: i32, y: i32, radius: f32) -> f32 {
     let inward = |at: i32| (radius - at as f32 - 0.5).max(0.0);
@@ -98,40 +75,16 @@ fn cover(x: i32, y: i32, radius: f32) -> f32 {
 }
 
 impl Corner {
-    unsafe fn paint(&self, radius: f32) -> Result<()> {
+    fn paint(&self, radius: f32) -> Result<()> {
         let size = radius.ceil() as i32;
-        let header = BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            // Rows from the top down.
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            ..Default::default()
+        let pixel = |i: i32| {
+            let (x, y) = (i % size, i / size);
+            let (x, y) = (if self.right { size - 1 - x } else { x }, if self.bottom { size - 1 - y } else { y });
+            ((cover(x, y, radius) * 255.0).round() as u32) << 24
         };
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let mut bits = std::ptr::null_mut();
-            let bitmap = CreateDIBSection(dc, &BITMAPINFO { bmiHeader: header, ..Default::default() }, DIB_RGB_COLORS, &mut bits, None, 0);
-            let result = bitmap.and_then(|bitmap| {
-                let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize);
-                for (i, pixel) in pixels.iter_mut().enumerate() {
-                    let (x, y) = (i as i32 % size, i as i32 / size);
-                    let (x, y) = (if self.right { size - 1 - x } else { x }, if self.bottom { size - 1 - y } else { y });
-                    *pixel = ((cover(x, y, radius) * 255.0).round() as u32) << 24;
-                }
-                let before = SelectObject(dc, bitmap);
-                let place = POINT { x: self.tip.x - if self.right { size } else { 0 }, y: self.tip.y - if self.bottom { size } else { 0 } };
-                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
-                let area = SIZE { cx: size, cy: size };
-                let result = UpdateLayeredWindow(self.window, None, Some(&place), Some(&area), dc, Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
-                SelectObject(dc, before);
-                let _ = DeleteObject(bitmap);
-                result
-            });
-            let _ = DeleteDC(dc);
-            result
-        }
+        let pixels: Vec<u32> = (0..size * size).map(pixel).collect();
+        let place = POINT { x: self.tip.x - if self.right { size } else { 0 }, y: self.tip.y - if self.bottom { size } else { 0 } };
+        layer::show(self.window, place, size, &pixels)
     }
 }
 

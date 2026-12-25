@@ -5,8 +5,10 @@ use std::mem::size_of;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::ID2D1DCRenderTarget;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::Result;
+use windows::core::{Result, w};
 
 pub struct Layer {
     window: HWND,
@@ -21,7 +23,7 @@ impl Layer {
     pub fn new(tools: &Tools) -> Result<Layer> {
         on_few_cores(|| {
             let (target, canvas) = Canvas::for_picture(tools)?;
-            let (window, dc) = (crate::corners::create()?, unsafe { CreateCompatibleDC(None) });
+            let (window, dc) = (create()?, unsafe { CreateCompatibleDC(None) });
             let mut layer = Layer { window, dc, bitmap: HBITMAP::default(), size: (0, 0), target, canvas };
             // The threads start with the first picture.
             layer.paint(tools, (0, 0), (1, 1), 0.0, |_| ())?;
@@ -94,6 +96,45 @@ pub unsafe fn picture(dc: HDC, width: i32, height: i32) -> Result<(HBITMAP, *mut
     let (info, mut pixels) = (BITMAPINFO { bmiHeader: header, ..Default::default() }, std::ptr::null_mut());
     let bitmap = unsafe { CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut pixels, None, 0)? };
     Ok((bitmap, pixels.cast()))
+}
+
+/// The place of each screen, and its scale.
+pub fn screens() -> Vec<(RECT, f32)> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, area: *mut RECT, list: LPARAM) -> BOOL {
+        let (mut dpi, mut same) = (96, 96);
+        unsafe {
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+            (*(list.0 as *mut Vec<(RECT, f32)>)).push((*area, dpi as f32 / 96.0));
+        }
+        TRUE
+    }
+    let mut list = Vec::new();
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut list as *mut _ as isize)) };
+    list
+}
+
+pub fn create() -> Result<HWND> {
+    let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    unsafe { CreateWindowExW(style, w!("Static"), None, WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, None, None, GetModuleHandleW(None)?, None) }
+}
+
+/// Shows a square picture in a window from `create`.
+pub fn show(window: HWND, place: POINT, size: i32, pixels: &[u32]) -> Result<()> {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let result = picture(dc, size, size).and_then(|(bitmap, to)| {
+            std::slice::from_raw_parts_mut(to, (size * size) as usize).copy_from_slice(pixels);
+            let before = SelectObject(dc, bitmap);
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+            let area = SIZE { cx: size, cy: size };
+            let result = UpdateLayeredWindow(window, None, Some(&place), Some(&area), dc, Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            SelectObject(dc, before);
+            let _ = DeleteObject(bitmap);
+            result
+        });
+        let _ = DeleteDC(dc);
+        result
+    }
 }
 
 impl Drop for Layer {

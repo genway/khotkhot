@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY, VK_PACKET, VK_VOLUME_DOWN, VK_VOLUME_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Sent to the window with the scan code and whether the key went down.
@@ -187,6 +187,35 @@ fn read(key: &KBDLLHOOKSTRUCT) -> Option<(u16, bool)> {
     // Hooks mark the right Shift as extended, unlike the keyboard.
     let extended = key.flags.contains(LLKHF_EXTENDED) && scan != 0x36;
     Some((scan | (extended as u16) << 8, down))
+}
+
+/// What a key writes, without disturbing accents that wait for their letter.
+pub fn typed(key: u16, shift: bool) -> Option<String> {
+    unsafe {
+        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
+        let code = if key >= 0x100 { 0xE000 | key as u32 & 0xff } else { key as u32 };
+        let virtual_key = MapVirtualKeyExW(code, MAPVK_VSC_TO_VK_EX, layout);
+        let mut state = [0; 256];
+        state[VK_SHIFT.0 as usize] = if shift { 0x80 } else { 0 };
+        state[VK_CAPITAL.0 as usize] = GetKeyState(VK_CAPITAL.0 as i32) as u8 & 1;
+        let mut units = [0; 8];
+        let count = ToUnicodeEx(virtual_key, code, &state, &mut units, 1 << 2, layout).unsigned_abs() as usize;
+        let text = String::from_utf16(&units[..count.min(8)]).ok()?;
+        (!text.is_empty() && !text.chars().any(|c| c.is_control() || c.is_whitespace())).then_some(text)
+    }
+}
+
+/// The name that Windows has for a key.
+pub fn given_name(key: u16) -> String {
+    let mut units = [0; 32];
+    let count = unsafe { GetKeyNameTextW(((key as i32 & 0xff) << 16) | ((key as i32 >> 8 & 1) << 24), &mut units) };
+    if count > 0 { String::from_utf16_lossy(&units[..count as usize]) } else { "Key".into() }
+}
+
+/// Whether a modifier is really down: Ctrl, Shift, Alt or Win, counted from 0.
+pub fn is_down(modifier: usize) -> bool {
+    let codes: &[VIRTUAL_KEY] = [&[VK_CONTROL][..], &[VK_SHIFT], &[VK_MENU], &[VK_LWIN, VK_RWIN]][modifier];
+    codes.iter().any(|code| unsafe { GetAsyncKeyState(code.0 as i32) } < 0)
 }
 
 #[cfg(test)]

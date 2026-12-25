@@ -17,13 +17,16 @@ mod motion;
 mod pack;
 mod pointer;
 mod settings;
+#[cfg_attr(windows, path = "shell/windows.rs")]
+#[cfg_attr(unix, path = "shell/unix.rs")]
+mod shell;
 mod sound;
 mod strokes;
 mod ui;
 mod update;
 mod watch;
 
-use accesskit_windows::{Adapter, QueuedEvents};
+use access::{Adapter, QueuedEvents};
 use corners::Corners;
 use dials::Dial;
 use draw::{Canvas, Rect, Tools};
@@ -33,6 +36,7 @@ use motion::{Motion, Part};
 use pack::{FIRST, MINE, Pack, Voice};
 use pointer::Pointer;
 use settings::{CHOICES, Flag, LEAST_TINT, Settings};
+use shell::Tray;
 use sound::{Note, Player};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -48,17 +52,12 @@ use ui::stage::{Demo, Overlay};
 use update::State;
 use ui::{ALL, CONTENT, Id, Kind, QUIET_LIMIT, View};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, Result, w};
+use windows::core::{PCWSTR, Result, w};
 
 const TRAY: u32 = WM_APP + 2;
 const HIDE_MENU: u32 = WM_APP + 11;
@@ -81,8 +80,6 @@ const PARTS: [&str; 6] = ["left", "right", "middle", "back", "forward", "wheel"]
 /// A knob on a keyboard, turned step by step.
 const KNOB: &[u8] = include_bytes!("../sounds/parts/volume-knob.zip");
 const CLASS: PCWSTR = w!("KhotKhot.Window");
-const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
-const ON: usize = 1;
 
 /// A sample that is playing.
 struct Preview {
@@ -478,8 +475,8 @@ impl App {
     /// The button about new versions.
     fn update(&mut self) {
         match update::state() {
-            State::Found(_) if update::OWN => self.browse(update::PAGE),
-            State::Failed(update::LOCKED) => self.browse(update::PAGE),
+            State::Found(_) if update::OWN => shell::open(update::PAGE),
+            State::Failed(update::LOCKED) => shell::open(update::PAGE),
             State::Found(_) => {
                 self.asked = true;
                 update::install(self.window);
@@ -492,10 +489,6 @@ impl App {
             State::Looking | State::Bringing(_) => {}
             State::Rest | State::Newest | State::Failed(_) => update::look(self.window),
         }
-    }
-
-    fn browse(&self, address: &str) {
-        unsafe { ShellExecuteW(None, None, &HSTRING::from(address), None, None, SW_SHOWNORMAL) };
     }
 
     // Sounds from outside the app
@@ -571,7 +564,7 @@ impl App {
         self.settings.paused = paused;
         self.settings.save();
         self.apply(Flag::Ding);
-        self.tray(NIM_MODIFY);
+        self.tray(Tray::Changed);
         self.refresh();
     }
 
@@ -755,19 +748,7 @@ impl App {
             Flag::Room => self.player.controls.room.store(on, Relaxed),
             Flag::Ding => self.mute_ding(on && !self.settings.paused),
             Flag::Passwords => self.restage(),
-            Flag::Shortcut => unsafe {
-                for id in 1..=4 {
-                    let _ = UnregisterHotKey(self.window, id);
-                }
-                // Another app may own the shortcut already.
-                let keys = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
-                self.shortcut_ready = on && RegisterHotKey(self.window, 1, keys, 'K' as u32).is_ok();
-                if on {
-                    let _ = RegisterHotKey(self.window, 2, keys, VK_PRIOR.0 as u32);
-                    let _ = RegisterHotKey(self.window, 3, keys, VK_NEXT.0 as u32);
-                    let _ = RegisterHotKey(self.window, 4, keys, 'V' as u32);
-                }
-            },
+            Flag::Shortcut => self.shortcut_ready = shell::shortcuts(self.window, on),
             Flag::Mouse => {
                 let find = || self.voices.iter().find(|voice| voice.id == MOUSE)?.load();
                 self.mouse = on.then(find).flatten().map(Arc::new);
@@ -792,47 +773,11 @@ impl App {
         self.refresh();
     }
 
-    /// Apps ding when a key has nowhere to go, which spoils the typing sounds. Windows
-    /// forgets this change at sign-out, so a crash cannot silence it for good.
-    fn mute_ding(&mut self, mute: bool) {
-        if mute != self.ding_muted {
-            // Leave the sound alone when the user has already turned it off in Windows.
-            let mut on = BOOL(0);
-            let _ = unsafe { SystemParametersInfoW(SPI_GETBEEP, 0, Some(&mut on as *mut _ as _), Default::default()) };
-            if on.as_bool() || !mute {
-                let _ = unsafe { SystemParametersInfoW(SPI_SETBEEP, !mute as u32, None, Default::default()) };
-                self.ding_muted = mute;
-            }
-        }
-    }
-
     fn apply_theme(&mut self) {
         self.theme = self.settings.look();
         self.transparency = settings::transparency();
-        let mut moving = BOOL(1);
-        let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut moving as *mut _ as _), Default::default()) };
-        self.motion.get_mut().off = !moving.as_bool();
-        // Older Windows versions refuse some of these.
-        let set = |attribute, value: u32| unsafe { DwmSetWindowAttribute(self.window, attribute, &value as *const u32 as _, 4) }.is_ok();
-        let backdrop = [DWMSBT_NONE, DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW][self.settings.backdrop as usize];
-        set(DWMWA_USE_IMMERSIVE_DARK_MODE, self.theme.dark as u32);
-        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
-        // The page draws its own edge.
-        set(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
-        let ready = set(DWMWA_SYSTEMBACKDROP_TYPE, backdrop.0 as u32);
-        self.glass = ready && self.transparency && self.settings.backdrop > 0;
-        // Glass needs the frame behind the whole page. One line of it keeps the window's shadow.
-        let all = if self.glass { -1 } else { 0 };
-        let margins = MARGINS { cxLeftWidth: all, cxRightWidth: all, cyTopHeight: all, cyBottomHeight: if self.glass { -1 } else { 1 } };
-        let _ = unsafe { DwmExtendFrameIntoClientArea(self.window, &margins) };
-        // Windows would show its own buttons through the glass.
-        let style = if self.glass { STYLE & !WS_SYSMENU } else { STYLE };
-        unsafe {
-            let shown = WINDOW_STYLE(GetWindowLongW(self.window, GWL_STYLE) as u32) & (WS_VISIBLE | WS_MINIMIZE);
-            SetWindowLongW(self.window, GWL_STYLE, (style | shown).0 as i32);
-            let frame = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-            let _ = SetWindowPos(self.window, None, 0, 0, 0, 0, frame);
-        }
+        self.motion.get_mut().off = !shell::animations();
+        self.glass = self.dress();
         self.refresh();
     }
 
@@ -930,10 +875,8 @@ impl App {
                 self.settings.save();
                 self.apply_theme();
             }
-            Id::Transparency => unsafe {
-                ShellExecuteW(None, None, w!("ms-settings:personalization-colors"), None, None, SW_SHOWNORMAL);
-            },
-            Id::Link(i) => self.browse(ui::LINKS[i].1),
+            Id::Transparency => shell::open("ms-settings:personalization-colors"),
+            Id::Link(i) => shell::open(ui::LINKS[i].1),
             Id::Update => self.update(),
             Id::Updates(on) => {
                 self.settings.updates = on;
@@ -1143,11 +1086,11 @@ impl App {
         }
     }
 
-    fn app_came_forward(&mut self, window: HWND) {
+    /// `app` is the program in front, and `own` is whether that is this one.
+    fn app_came_forward(&mut self, app: Option<String>, own: bool) {
         self.corners.raise();
         self.raise_stage();
-        let Some(app) = front::app_of(window) else { return };
-        let own = app == front::app_of(self.window).unwrap_or_default();
+        let Some(app) = app else { return };
         if !own && !front::is_shell(&app) {
             self.last_app = Some(app.clone());
         }
@@ -1189,7 +1132,7 @@ impl App {
 
     fn paint(&mut self) {
         let mut paint = PAINTSTRUCT::default();
-        let mut parts = unsafe { changed_parts(self.window) };
+        let mut parts = shell::changed_parts(self.window);
         unsafe { BeginPaint(self.window, &mut paint) };
         let surface = self.surface.take().or_else(|| {
             // A new surface starts empty.
@@ -1245,39 +1188,6 @@ impl App {
         (self.fetching, self.notice) = (None, None);
     }
 
-    fn tray(&self, change: NOTIFY_ICON_MESSAGE) {
-        let mut icon = NOTIFYICONDATAW {
-            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: self.window,
-            uID: 1,
-            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
-            uCallbackMessage: TRAY,
-            hIcon: load_icon(if self.settings.paused { 2 } else { 1 }, SM_CXSMICON),
-            ..Default::default()
-        };
-        let text = if self.settings.paused { "KhotKhot · Paused" } else { "KhotKhot · On" };
-        for (to, from) in icon.szTip.iter_mut().zip(text.encode_utf16()) {
-            *to = from;
-        }
-        let _ = unsafe { Shell_NotifyIconW(change, &icon) };
-    }
-
-    /// Shows a short message beside the tray, without a sound.
-    fn tell(&self, text: &str) {
-        let mut icon = NOTIFYICONDATAW {
-            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: self.window,
-            uID: 1,
-            uFlags: NIF_INFO,
-            dwInfoFlags: NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME,
-            ..Default::default()
-        };
-        // The last unit stays 0.
-        for (to, from) in icon.szInfo[..255].iter_mut().zip(text.encode_utf16()) {
-            *to = from;
-        }
-        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &icon) };
-    }
 }
 
 /// The sound that is `by` steps from this one in the list of favorites, or in the whole list when there are none.
@@ -1306,31 +1216,6 @@ fn sample() -> Vec<(u16, bool, u32)> {
         }
     }
     steps
-}
-
-/// The rectangles that need paint. A key and the lamp below it are drawn without the keys between them.
-unsafe fn changed_parts(window: HWND) -> Vec<RECT> {
-    unsafe {
-        let region = CreateRectRgn(0, 0, 0, 0);
-        GetUpdateRgn(window, region, false);
-        // A header and then the rectangles, all made of 32-bit numbers.
-        let size = GetRegionData(region, 0, None);
-        let mut data = vec![0i32; size.div_ceil(4) as usize];
-        GetRegionData(region, size, Some(data.as_mut_ptr() as _));
-        let _ = DeleteObject(region);
-        let numbers = data.get(size_of::<RGNDATAHEADER>() / 4..).unwrap_or_default();
-        numbers.chunks_exact(4).map(|part| RECT { left: part[0], top: part[1], right: part[2], bottom: part[3] }).collect()
-    }
-}
-
-/// Shared icons are loaded once and never freed.
-fn load_icon(id: usize, metric: SYSTEM_METRICS_INDEX) -> HICON {
-    unsafe {
-        let size = GetSystemMetricsForDpi(metric, GetDpiForSystem());
-        let module = GetModuleHandleW(None).unwrap_or_default();
-        let icon = LoadImageW(module, PCWSTR(id as _), IMAGE_ICON, size, size, LR_SHARED);
-        HICON(icon.unwrap_or_default().0)
-    }
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -1366,11 +1251,6 @@ fn open(window: HWND) {
         let _ = ShowWindow(window, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(window);
     }
-}
-
-unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, window: HWND, _: i32, _: i32, _: u32, _: u32) {
-    with(|app| app.app_came_forward(window));
-    hook::renew();
 }
 
 unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -1557,7 +1437,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             WM_SETTINGCHANGE => {
                 with(|app| {
                     app.apply_theme();
-                    if wparam.0 == SPI_SETCURSORS.0 as usize {
+                    if wparam.0 == shell::CURSORS {
                         app.worn = None;
                         app.wear();
                     }
@@ -1607,7 +1487,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             WM_DESTROY => {
                 with(|app| {
                     app.mute_ding(false);
-                    app.tray(NIM_DELETE);
+                    app.tray(Tray::Gone);
                     if app.worn.is_some() {
                         cursor::take_off();
                     }
@@ -1617,8 +1497,9 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 PostQuitMessage(0);
             }
             // Explorer restarted and lost its tray icons.
-            _ if message == RegisterWindowMessageW(w!("TaskbarCreated")) => {
-                with(|app| app.tray(NIM_ADD));
+            #[cfg(windows)]
+            _ if message == shell::taskbar_created() => {
+                with(|app| app.tray(Tray::New));
             }
             _ => {}
         }
@@ -1626,66 +1507,41 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
     }
 }
 
-fn create_window() -> Result<HWND> {
-    unsafe {
-        let module = GetModuleHandleW(None)?;
-        let class = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(on_message),
-            hInstance: module.into(),
-            hIcon: load_icon(ON, SM_CXICON),
-            hIconSm: load_icon(ON, SM_CXSMICON),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            lpszClassName: CLASS,
-            ..Default::default()
-        };
-        RegisterClassExW(&class);
-        CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("KhotKhot"), STYLE, 0, 0, 100, 100, None, None, module, None)
-    }
-}
-
 fn main() -> Result<()> {
+    // A second start only brings the running copy forward.
+    let Some(first) = shell::first()? else { return Ok(()) };
+    settings::adopt();
+    update::clean();
+    let window = shell::create_window()?;
+    let app = App::new(window)?;
+    app.tray(Tray::New);
+    APP.set(Some(app));
+    with(App::apply_theme);
+    with(App::round_corners);
+    hook::start(window);
+    shell::watch_front();
+
+    let started = |how: &str| std::env::args().any(|argument| argument == how);
+    if !started("--tray") {
+        open(window);
+    }
+    if started("--about") {
+        with(App::show_about);
+    }
+    if started("--updated") {
+        with(|app| app.tell(concat!("KhotKhot is now version ", env!("CARGO_PKG_VERSION"), ".")));
+    }
+    let mut message = MSG::default();
     unsafe {
-        let first = CreateMutexW(None, false, w!("KhotKhot.Running"))?;
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            // Bring the running copy forward instead.
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-            return PostMessageW(FindWindowW(CLASS, None)?, OPEN, WPARAM(0), LPARAM(0));
-        }
-        settings::adopt();
-        update::clean();
-        let window = create_window()?;
-        let app = App::new(window)?;
-        app.tray(NIM_ADD);
-        APP.set(Some(app));
-        with(App::apply_theme);
-        with(App::round_corners);
-
-        hook::start(window);
-        let event = EVENT_SYSTEM_FOREGROUND;
-        SetWinEventHook(event, event, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
-        with(|app| app.app_came_forward(GetForegroundWindow()));
-
-        let started = |how: &str| std::env::args().any(|argument| argument == how);
-        if !started("--tray") {
-            open(window);
-        }
-        if started("--about") {
-            with(App::show_about);
-        }
-        if started("--updated") {
-            with(|app| app.tell(concat!("KhotKhot is now version ", env!("CARGO_PKG_VERSION"), ".")));
-        }
-        let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        // The new version would otherwise only bring this one forward.
-        let _ = CloseHandle(first);
-        update::restart();
-        Ok(())
     }
+    // The new version would otherwise only bring this one forward.
+    drop(first);
+    update::restart();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1695,7 +1551,7 @@ mod tests {
 
     /// Without the user's own sounds, which another test adds and removes.
     fn app() -> App {
-        let mut app = App::new(create_window().unwrap()).unwrap();
+        let mut app = App::new(shell::create_window().unwrap()).unwrap();
         app.mute_ding(false);
         app.voices.retain(|voice| voice.kind != MINE);
         // Another test may just have saved a sound of its own as the chosen one.

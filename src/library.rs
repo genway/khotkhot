@@ -4,20 +4,19 @@ use crate::pack::{Pack, Recording, read_wav};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::{env, fs, ptr, slice};
+use std::fs;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::Decoder;
 use symphonia::core::formats::FormatReader;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::default::codecs::VorbisDecoder;
 use symphonia::default::formats::OggReader;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
-use windows::Win32::System::Com::*;
-use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::*;
-use windows::core::{Error, HSTRING, PCWSTR, Result, w};
+
+#[cfg_attr(windows, path = "library/windows.rs")]
+#[cfg_attr(unix, path = "library/unix.rs")]
+mod files;
+
+pub use files::{ask, bring, recycle};
 
 /// Where `build.cmd <address>` put the sounds. Without an address, all of them are inside the app.
 const WEB: Option<&str> = option_env!("KHOTKHOT_SOUNDS");
@@ -28,7 +27,7 @@ const TYPES: [&str; 8] = ["zip", "wav", "mp3", "m4a", "aac", "flac", "ogg", "wma
 const LONGEST: usize = 300;
 
 pub fn folder(name: &str) -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default()).join(APP).join(name)
+    files::home().join(APP).join(name)
 }
 
 /// The files that the user has added.
@@ -60,52 +59,8 @@ pub fn add(file: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Moves a file to the recycle bin. Tests delete theirs.
-pub fn recycle(file: &Path) {
-    let from: Vec<u16> = file.to_string_lossy().encode_utf16().chain([0, 0]).collect();
-    // On its own thread, because this handles window messages while the app is busy.
-    let work = std::thread::spawn(move || {
-        let undo = if cfg!(test) { Default::default() } else { FOF_ALLOWUNDO };
-        let flags = (undo | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16;
-        let mut change = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: flags, ..Default::default() };
-        unsafe { SHFileOperationW(&mut change) };
-    });
-    let _ = work.join();
-}
-
-/// Asks the user for files. Empty when they cancel.
-pub fn ask(window: HWND) -> Vec<PathBuf> {
-    let ask = || unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
-        dialog.SetTitle(w!("Add your own sounds"))?;
-        let types = HSTRING::from(TYPES.map(|kind| format!("*.{kind}")).join(";"));
-        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sounds and sound packs"), pszSpec: PCWSTR(types.as_ptr()) }])?;
-        dialog.Show(window)?;
-        let list = dialog.GetResults()?;
-        let mut files = Vec::new();
-        for i in 0..list.GetCount()? {
-            let name = list.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            files.extend(name.to_string().map(PathBuf::from));
-            CoTaskMemFree(Some(name.0 as *const _));
-        }
-        Ok::<_, Error>(files)
-    };
-    ask().unwrap_or_default()
-}
-
 pub fn download(id: &str) -> PathBuf {
     folder("Downloads").join(format!("{id}.zip"))
-}
-
-/// Downloads a file into a folder, which is made when it is missing.
-pub fn bring(from: &str, to: &Path) -> bool {
-    let _ = to.parent().map(fs::create_dir_all);
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        URLDownloadToFileW(None, &HSTRING::from(from), &HSTRING::from(to), 0, None).is_ok()
-    }
 }
 
 /// Brings a sound from the web. False without a connection, or when something else arrives.
@@ -120,18 +75,13 @@ pub fn fetch(id: &str) -> bool {
     whole
 }
 
-/// Reads any sound that Windows can play, and Ogg Vorbis, which it cannot. Most Mechvibes packs use that.
+/// Reads any sound that the system can play, and Ogg Vorbis, which Windows cannot. Most Mechvibes packs use that.
 pub fn decode(bytes: &[u8]) -> Option<Recording> {
     if bytes.starts_with(b"OggS") {
         return decode_ogg(bytes);
     }
-    read_wav(bytes).or_else(|| unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        MFStartup(MF_VERSION, MFSTARTUP_LITE).ok()?;
-        let recording = decode_media(bytes);
-        let _ = MFShutdown();
-        recording.ok().filter(|recording| !recording.samples.is_empty() && recording.channels > 0 && recording.rate >= 8000)
-    })
+    let usable = |recording: &Recording| !recording.samples.is_empty() && recording.channels > 0 && recording.rate >= 8000;
+    read_wav(bytes).or_else(|| files::decode(bytes).filter(usable))
 }
 
 fn decode_ogg(bytes: &[u8]) -> Option<Recording> {
@@ -155,45 +105,13 @@ fn decode_ogg(bytes: &[u8]) -> Option<Recording> {
     (!samples.is_empty()).then_some(Recording { samples, channels, rate })
 }
 
-unsafe fn decode_media(bytes: &[u8]) -> Result<Recording> {
-    unsafe {
-        let stream = MFCreateMFByteStreamOnStream(SHCreateMemStream(Some(bytes)).as_ref())?;
-        let reader = MFCreateSourceReaderFromByteStream(&stream, None)?;
-        let audio = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
-        let format = MFCreateMediaType()?;
-        format.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-        format.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
-        format.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-        reader.SetCurrentMediaType(audio, None, &format)?;
-        let format = reader.GetCurrentMediaType(audio)?;
-        let (channels, rate) = (format.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)? as usize, format.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?);
-        let mut samples = Vec::new();
-        while samples.len() < rate as usize * channels * LONGEST {
-            let (mut flags, mut sample) = (0, None);
-            reader.ReadSample(audio, 0, None, Some(&mut flags), None, Some(&mut sample))?;
-            if let Some(sample) = sample {
-                let buffer = sample.ConvertToContiguousBuffer()?;
-                let (mut data, mut length) = (ptr::null_mut(), 0);
-                buffer.Lock(&mut data, None, Some(&mut length))?;
-                let part = slice::from_raw_parts(data, length as usize);
-                samples.extend(part.chunks_exact(2).map(|x| i16::from_le_bytes([x[0], x[1]])));
-                buffer.Unlock()?;
-            }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                break;
-            }
-        }
-        Ok(Recording { samples, channels, rate })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn added_sounds_are_copied_once_and_go_to_the_recycle_bin() {
-        let place = env::temp_dir().join(format!("khotkhot-{}", std::process::id()));
+        let place = std::env::temp_dir().join(format!("khotkhot-{}", std::process::id()));
         fs::create_dir_all(&place).unwrap();
         // A short tone as a wav file of 8 bits, which only Windows reads.
         let tone = |step: usize| -> Vec<u8> {

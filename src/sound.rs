@@ -3,16 +3,13 @@
 use crate::pack::Clip;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
-use windows::Win32::Media::Audio::*;
-use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
-use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
-use windows::Win32::System::Com::*;
-use windows::Win32::System::Threading::*;
-use windows::core::{Result, w};
+use std::sync::mpsc::{Sender, channel};
 
-/// An open stream stops Windows from sleeping, so pause it after a quiet spell.
+#[cfg_attr(windows, path = "sound/windows.rs")]
+#[cfg_attr(unix, path = "sound/unix.rs")]
+mod output;
+
+/// An open stream stops computers from sleeping, so pause it after a quiet spell.
 const IDLE_SECONDS: u32 = 15;
 /// Sounds of more seconds than this make way for each other. Fast typing would pile them up.
 const LONG: f32 = 0.45;
@@ -37,22 +34,22 @@ pub struct Controls {
 pub struct Player {
     pub controls: Arc<Controls>,
     notes: Sender<Note>,
-    wake: HANDLE,
+    bell: output::Bell,
 }
 
 impl Player {
-    pub fn start() -> Result<Player> {
+    pub fn start() -> std::io::Result<Player> {
         let (notes, queue) = channel();
         let controls = Arc::new(Controls::default());
-        let wake = unsafe { CreateEventW(None, false, false, None)? };
-        let (shared, event) = (controls.clone(), wake.0 as usize);
-        std::thread::spawn(move || run(queue, shared, HANDLE(event as _)));
-        Ok(Player { controls, notes, wake })
+        let bell = output::Bell::new()?;
+        let (shared, heard) = (controls.clone(), bell.clone());
+        std::thread::spawn(move || output::run(queue, shared, heard));
+        Ok(Player { controls, notes, bell })
     }
 
     pub fn play(&self, note: Note) {
         let _ = self.notes.send(note);
-        let _ = unsafe { SetEvent(self.wake) };
+        self.bell.ring();
     }
 }
 
@@ -228,166 +225,6 @@ impl Voice {
 fn limit(x: f32) -> f32 {
     let magnitude = x.abs();
     if magnitude <= 0.9 { x } else { x.signum() * (0.9 + 0.1 * ((magnitude - 0.9) * 10.0).tanh()) }
-}
-
-fn run(queue: Receiver<Note>, controls: Arc<Controls>, wake: HANDLE) {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let mut task = 0;
-        let _ = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task);
-        let mut reopen = false;
-        loop {
-            if !reopen {
-                WaitForSingleObject(wake, INFINITE);
-            }
-            // Returns normally when another output becomes the default.
-            reopen = session(&queue, &controls, wake).is_ok();
-            if !reopen {
-                // No output device, or it was unplugged. Drop the notes and let the next key try again.
-                while queue.try_recv().is_ok() {}
-            }
-        }
-    }
-}
-
-unsafe fn default_device(devices: &IMMDeviceEnumerator) -> Result<(IMMDevice, String)> {
-    unsafe {
-        let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let id = device.GetId()?;
-        let name = id.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(id.0 as _));
-        Ok((device, name))
-    }
-}
-
-struct Stream {
-    client: IAudioClient,
-    rate: u32,
-    channels: usize,
-    /// Frames to keep queued.
-    depth: u32,
-}
-
-/// Opens the shortest period the driver offers, in the device's own format.
-unsafe fn open_fast(device: &IMMDevice) -> Result<Stream> {
-    unsafe {
-        let client: IAudioClient3 = device.Activate(CLSCTX_ALL, None)?;
-        let format = client.GetMixFormat()?;
-        let result = (|| {
-            let basic = format.read_unaligned();
-            let float = match basic.wFormatTag as u32 {
-                WAVE_FORMAT_IEEE_FLOAT => true,
-                WAVE_FORMAT_EXTENSIBLE => {
-                    let subtype = (format as *const WAVEFORMATEXTENSIBLE).read_unaligned().SubFormat;
-                    subtype == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
-                }
-                _ => false,
-            };
-            if !float || basic.wBitsPerSample != 32 {
-                return Err(AUDCLNT_E_UNSUPPORTED_FORMAT.into());
-            }
-            let (mut normal, mut step, mut shortest, mut longest) = (0, 0, 0, 0);
-            client.GetSharedModeEnginePeriod(format, &mut normal, &mut step, &mut shortest, &mut longest)?;
-            client.InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, shortest, format, None)?;
-            let (rate, channels) = (basic.nSamplesPerSec, basic.nChannels as usize);
-            Ok(Stream { client: client.clone().into(), rate, channels, depth: shortest * 2 })
-        })();
-        CoTaskMemFree(Some(format as _));
-        result
-    }
-}
-
-/// Works everywhere, with Windows converting to the device's format.
-unsafe fn open_compatible(device: &IMMDevice) -> Result<Stream> {
-    unsafe {
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        let rate = 48000;
-        let format = WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16,
-            nChannels: 2,
-            nSamplesPerSec: rate,
-            nAvgBytesPerSec: rate * 8,
-            nBlockAlign: 8,
-            wBitsPerSample: 32,
-            cbSize: 0,
-        };
-        let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | convert;
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, &format, None)?;
-        Ok(Stream { client, rate, channels: 2, depth: u32::MAX })
-    }
-}
-
-unsafe fn session(queue: &Receiver<Note>, controls: &Controls, wake: HANDLE) -> Result<()> {
-    unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let (device, id) = default_device(&devices)?;
-        let Stream { client, rate, channels, depth } = open_fast(&device).or_else(|_| open_compatible(&device))?;
-        let ready = CreateEventW(None, false, false, None)?;
-        let result = (|| {
-            client.SetEventHandle(ready)?;
-            let depth = depth.min(client.GetBufferSize()?);
-            let output: IAudioRenderClient = client.GetService()?;
-            if let Ok(session) = client.GetService::<IAudioSessionControl>() {
-                let _ = session.SetDisplayName(w!("KhotKhot"), std::ptr::null());
-            }
-            let mut mixer = Mixer::new(rate);
-            let mut buffer = vec![[0f32; 2]; depth as usize];
-            let mut quiet = 0;
-            client.Start()?;
-            loop {
-                if WaitForSingleObject(ready, 2000) != WAIT_OBJECT_0 {
-                    return Err(AUDCLNT_E_DEVICE_INVALIDATED.into());
-                }
-                let frames = depth.saturating_sub(client.GetCurrentPadding()?);
-                if frames == 0 {
-                    continue;
-                }
-                while let Ok(note) = queue.try_recv() {
-                    mixer.add(note);
-                }
-                let playing = mixer.render(controls, &mut buffer[..frames as usize]);
-                let target = output.GetBuffer(frames)? as *mut f32;
-                let target = std::slice::from_raw_parts_mut(target, frames as usize * channels);
-                for (to, from) in target.chunks_exact_mut(channels).zip(&buffer) {
-                    to.fill(0.0);
-                    if channels == 1 {
-                        to[0] = (from[0] + from[1]) * 0.5;
-                    } else {
-                        to[..2].copy_from_slice(from);
-                    }
-                }
-                output.ReleaseBuffer(frames, 0)?;
-
-                let before = quiet / rate;
-                quiet = if playing { 0 } else { quiet + frames };
-                if quiet == 0 || quiet / rate == before {
-                    continue;
-                }
-                // Once per quiet second.
-                let idle = quiet >= IDLE_SECONDS * rate;
-                if idle {
-                    client.Stop()?;
-                    // The event is still set from notes that already played.
-                    let _ = ResetEvent(wake);
-                    match queue.try_recv() {
-                        Ok(note) => mixer.add(note),
-                        Err(_) => _ = WaitForSingleObject(wake, INFINITE),
-                    }
-                    quiet = 0;
-                }
-                if default_device(&devices)?.1 != id {
-                    return Ok(());
-                }
-                if idle {
-                    client.Start()?;
-                }
-            }
-        })();
-        let _ = client.Stop();
-        let _ = CloseHandle(ready);
-        result
-    }
 }
 
 #[cfg(test)]

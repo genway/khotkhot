@@ -3,6 +3,12 @@
 use crate::App;
 use crate::ui::{Id, Item, Kind, TOP, View};
 use accesskit::{Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Live, Node, NodeId, Rect, Role, Toggled, Tree, TreeUpdate};
+#[cfg(windows)]
+pub use accesskit_windows::{Adapter, QueuedEvents};
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::{Adapter, QueuedEvents};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
