@@ -80,6 +80,7 @@ click $((X + 757)) $((Y + 16))
 check "closing hides the window" $([ -z "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
 kill -0 $id 2>/dev/null; check "it still runs" $((! $?))
 ps -o rss=,time= -p $id | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
+/tmp/act key 40; sleep 0.3; picture 9-typed-elsewhere
 "$app/Contents/MacOS/khotkhot"; sleep 1
 check "a second start brings it back" $([ -n "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
 kill $id; cat "$out/app.log"; sleep 1

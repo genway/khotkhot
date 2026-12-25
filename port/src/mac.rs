@@ -458,6 +458,8 @@ pub fn wake() {
 pub fn pump(wait: Option<Duration>) {
     autoreleasepool(|_| {
         let Some(app) = app() else { return };
+        // Not when the event arrives: menus and moved windows take events for themselves, and it would never be sent again.
+        WOKEN.store(false, Relaxed);
         let mut until = match wait {
             Some(wait) => NSDate::dateWithTimeIntervalSinceNow(wait.as_secs_f64()),
             None => NSDate::distantFuture(),
@@ -465,9 +467,7 @@ pub fn pump(wait: Option<Duration>) {
         loop {
             let mode = unsafe { NSDefaultRunLoopMode };
             let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&until), mode, true) else { return };
-            if event.r#type() == NSEventType::ApplicationDefined {
-                WOKEN.store(false, Relaxed);
-            } else {
+            if event.r#type() != NSEventType::ApplicationDefined {
                 app.sendEvent(&event);
             }
             // Only the first one is worth waiting for.
