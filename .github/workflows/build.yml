@@ -75,7 +75,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool rpm flatpak flatpak-builder x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils python3-evdev fonts-noto-core
+          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool rpm flatpak strace x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils python3-evdev fonts-noto-core
       - run: xvfb-run -a cargo test --workspace
       - if: always()
         run: cargo build --release
@@ -86,7 +86,7 @@ jobs:
       - if: always()
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08
           linux/bundle.sh out flatpak
           xvfb-run -a dbus-run-session linux/try-flatpak.sh out/*.flatpak out
       - if: always()

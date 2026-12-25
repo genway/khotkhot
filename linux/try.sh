@@ -16,6 +16,17 @@ sleep 1
 fail=0
 check() { if [ "$2" = 1 ]; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
 picture() { import -window root "$out/$1.png"; }
+# The work of each thread while nothing happens, in hundredths of a second.
+work() { cat /proc/$app/task/*/stat | awk '{print $1, $14 + $15}'; }
+rests() {
+  sleep 1.5; work > /tmp/from; sleep 2; work > /tmp/to
+  local sum=$(join /tmp/from /tmp/to | awk '{s += $3 - $2} END {print s}')
+  check "it rests $1: $sum hundredths in 2 seconds" $([ "$sum" -le 6 ] && echo 1 || echo 0)
+  if [ "$sum" -gt 6 ]; then
+    join /tmp/from /tmp/to | awk '$3 - $2 > 1 {print "      thread", $1 - '$app', $3 - $2}'
+    sudo timeout 1 strace -f -tt -p $app -o "$out/strace-${1// /-}.txt" 2> /dev/null
+  fi
+}
 click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool click 1; sleep "${3:-0.7}"; }
 
 "$program" > "$out/app.log" 2>&1 & app=$!
@@ -26,6 +37,8 @@ window=$(xdotool search --name '^KhotKhot$' | head -1)
 eval "$(xdotool getwindowgeometry --shell "$window")"
 echo "window at $X,$Y of ${WIDTH}x$HEIGHT"
 check "the window has its size" $([ "$WIDTH" = 780 ] && [ "$HEIGHT" = 590 ] && echo 1 || echo 0)
+
+rests "at first"
 
 # The loudest sample, first while nothing happens, and then while another program is typed in.
 loud() { timeout "$1" parec -d ear.monitor --format=s16le --rate=48000 --channels=2 > "$out/heard.raw" 2>/dev/null; python3 -c '
@@ -47,7 +60,9 @@ click $((X + 645)) $((Y + 68)) 1; picture 3-settings
 page() { click $((X + 110)) $((Y + 114 + 17 + 36 * $1)); }
 page 1; click $((X + 720)) $((Y + 140)) 1; picture 4-strokes
 (xdotool keydown ctrl; sleep 0.2; xdotool key c; sleep 0.2; xdotool keyup ctrl) & sleep 1.0; picture 5-shown; wait $! 2>/dev/null
+rests "with keys on the screen"
 page 2; click $((X + 720)) $((Y + 140)) 1; picture 6-pointer
+rests "with a mouse highlight"
 for n in 3 4 5 7 8; do page $n; picture 7-page$n; done
 before=$(xprop -id "$window" _NET_FRAME_EXTENTS WM_STATE | tr '\n' ' ')
 xdotool key --window "$window" Escape; sleep 0.5
@@ -66,14 +81,11 @@ xdotool key alt+shift+k; sleep 0.3
 click $((NX + 757)) $((NY + 16)) 1
 xdotool search --onlyvisible --name '^KhotKhot$' > /dev/null; check "closing hides the window" $?
 kill -0 $app 2>/dev/null; check "it goes on after closing" $((! $?))
+rests "while closed"
 timeout 5 "$program"; sleep 1
 xdotool search --onlyvisible --name '^KhotKhot$' > /dev/null; check "a second start brings it back" $((! $?))
 picture 10-back
-# Work while nothing happens, in hundredths of a second.
-work() { awk '{print $14 + $15}' /proc/$app/stat; }
-sleep 2; from=$(work); sleep 5; idle=$(($(work) - from))
-echo "work in 5 idle seconds: $idle hundredths"
-check "it rests while nothing happens" $([ "$idle" -le 10 ] && echo 1 || echo 0)
+rests "at the end"
 ps -o rss=,time= -p $app | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
 kill $app; sleep 0.5
 cat "$out/app.log"

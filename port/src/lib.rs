@@ -109,7 +109,7 @@ pub mod Win32 {
         pub mod Dwm {
             /// Waits for about as long as a screen shows one picture.
             pub unsafe fn DwmFlush() -> crate::core::Result<()> {
-                std::thread::sleep(std::time::Duration::from_millis(8));
+                std::thread::sleep(std::time::Duration::from_millis(16));
                 Ok(())
             }
         }

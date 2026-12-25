@@ -1,6 +1,6 @@
 #!/bin/bash
 # Puts khotkhot.deb, khotkhot.rpm and, with "flatpak" as the second word, khotkhot.flatpak in a folder.
-# Run `cargo build --release` first. Needs dpkg-deb, rpmbuild, and flatpak-builder with Flathub.
+# Run `cargo build --release` first. Needs dpkg-deb, rpmbuild and flatpak.
 # Usage: linux/bundle.sh <folder> [flatpak]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -65,9 +65,22 @@ C
 rpmbuild --quiet -bb --target "$machine" --define "_topdir $work/rpm" --define "_rpmdir $out" --define "_rpmfilename khotkhot-$version-1.$machine.rpm" "$work/khotkhot.spec"
 
 if [ "${2:-}" = flatpak ]; then
-  cp -r "$root/usr" "$work/files"
-  sed "s|FILES|$work/files|" linux/$id.yml > "$work/$id.yml"
-  flatpak-builder --force-clean --state-dir="$work/state" --repo="$work/repo" "$work/build" "$work/$id.yml"
+  flatpak build-init "$work/app" $id org.freedesktop.Sdk org.freedesktop.Platform 25.08
+  cp -r "$root/usr/bin" "$root/usr/share" "$work/app/files/"
+  may=(
+    # Its own window is an X11 one, also in Wayland, which cannot show keys over other programs.
+    --socket=x11 --share=ipc --socket=pulseaudio
+    # Sounds from links that you add, and the question whether there is a newer version.
+    --share=network
+    # Wayland tells no program about keys, so they are read from the keyboard itself.
+    # ponytail: only --device=input once Flatpak 1.15.6 is everywhere. Older ones do not know it.
+    --device=all
+    --talk-name=org.kde.StatusNotifierWatcher --talk-name=org.freedesktop.Notifications
+    # Whether music plays, and whether a password field has the keyboard.
+    "--talk-name=org.mpris.MediaPlayer2.*" --talk-name=org.a11y.Bus --filesystem=xdg-run/at-spi
+  )
+  flatpak build-finish "$work/app" --command=khotkhot "${may[@]}"
+  flatpak build-export "$work/repo" "$work/app"
   flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "$work/repo" "$out/khotkhot-$version-$machine.flatpak" $id
 fi
 ls -la "$out"
