@@ -57,7 +57,7 @@ pub const CHOICES: [Choice; 16] = [
     choice(Flag::Startup, "", false, if cfg!(windows) { "Start with Windows" } else { "Start at sign-in" }, if MAC { "Opens quietly in the menu bar" } else { "Opens quietly in the tray" }),
     choice(Flag::Minimize, "MinimizeToTray", true, if MAC { "Minimize to the menu bar" } else { "Minimize to the tray" }, if MAC { "Leaves the Dock free" } else { "Leaves the taskbar free" }),
     choice(Flag::Close, "CloseToTray", true, "Keep running when closed", if MAC { "Quit from the icon in the menu bar instead" } else { "Quit from the tray icon instead" }),
-    choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", if MAC { "⌥⇧K turns sounds on or off, ⌥⇧ with Page Up or Down changes the sound" } else { "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes the sound" }),
+    choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", if MAC { "⌥⇧K turns sounds on or off, ⌥⇧ with Page Up or Down changes the sound" } else { "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes them" }),
     choice(Flag::Ding, "MuteDing", true, "Mute the Windows error sound", "No ding when there is nowhere to type"),
     choice(Flag::Passwords, "Passwords", false, "Quiet in password fields", "Stays silent while you type a password"),
     choice(Flag::Mouse, "Mouse", false, "Mouse sounds", "Buttons and wheel, from their place on the screen"),

@@ -1803,10 +1803,10 @@ mod tests {
         app.go(View::Keys);
 
         app.set_volume(50);
-        app.scroll(500.0, 470.0, 120);
+        app.scroll(500.0, 494.0, 120);
         assert_eq!(app.settings.volume, 55);
         // A touchpad sends small movements, which add up.
-        (0..5).for_each(|_| app.scroll(440.0, 470.0, -12));
+        (0..5).for_each(|_| app.scroll(440.0, 494.0, -12));
         assert_eq!(app.settings.volume, 53);
         app.scroll(100.0, 200.0, 120);
         assert_eq!(app.settings.volume, 53);
@@ -1824,8 +1824,8 @@ mod tests {
         let inside = |area: Rect| area.y >= CONTENT.y && area.y + area.h <= CONTENT.y + CONTENT.h;
         assert!(inside(row(&app, 0)) && !inside(row(&app, app.voices.len() - 1)));
         // Rows that are scrolled away cannot be clicked through the controls below them.
-        let below = app.items().iter().find(|item| item.area.y > 470.0 && matches!(item.id, Id::Row(_))).map(|item| item.area).unwrap();
-        assert!(!matches!(app.item_at(below.x + 60.0, 480.0), Some(Id::Row(_))));
+        let below = app.items().iter().find(|item| item.area.y > CONTENT.y + CONTENT.h && matches!(item.id, Id::Row(_))).map(|item| item.area).unwrap();
+        assert!(!matches!(app.item_at(below.x + 60.0, 494.0), Some(Id::Row(_))));
 
         app.scroll(300.0, 200.0, -120);
         assert_eq!(app.offset, 96.0);
@@ -2035,8 +2035,8 @@ mod tests {
         let arrows = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END];
 
         // The mouse leaves no focus behind, and choosing a sound keeps the page open.
-        app.mouse_down(200.0, 470.0);
-        app.mouse_up(Some((200.0, 470.0)));
+        app.mouse_down(200.0, 494.0);
+        app.mouse_up(Some((200.0, 494.0)));
         assert_eq!(app.view, View::Sounds);
         app.set_voice(before.0);
         assert_eq!((app.view, app.focus), (View::Sounds, None));
@@ -2064,7 +2064,9 @@ mod tests {
         while !matches!(app.focus, Some(Id::Kind(_))) {
             app.key_down(VK_TAB, false, false);
         }
-        for kind in [ui::FAVORITES].into_iter().chain(0..pack::KINDS.len()) {
+        app.key_down(VK_UP, false, false);
+        assert_eq!(app.kind, ui::FAVORITES);
+        for kind in [ALL].into_iter().chain(0..pack::KINDS.len()) {
             app.key_down(VK_DOWN, false, false);
             assert_eq!((app.kind, app.focus), (kind, Some(Id::Kind(kind))));
         }

@@ -177,6 +177,8 @@ pub struct Canvas {
     blends: RefCell<HashMap<(u32, u32), ID2D1LinearGradientBrush>>,
     /// Pictures of the pages that change places: the number of the change, and whether it is the old page.
     pictures: RefCell<Vec<((u32, bool), ID2D1Bitmap)>>,
+    /// Letters that are pictures, and how large they were drawn. Windows needs milliseconds for each.
+    stickers: RefCell<Vec<(String, f32, ID2D1Bitmap)>>,
 }
 
 impl Canvas {
@@ -218,7 +220,7 @@ impl Canvas {
 
     fn on(target: ID2D1RenderTarget) -> Result<Canvas> {
         let solid = unsafe { target.CreateSolidColorBrush(&color(0), None)? };
-        Ok(Canvas { target, solid, gradients: RefCell::default(), blends: RefCell::default(), pictures: RefCell::default() })
+        Ok(Canvas { target, solid, gradients: RefCell::default(), blends: RefCell::default(), pictures: RefCell::default(), stickers: RefCell::default() })
     }
 
     /// Draws only inside `area`, with the origin `top` below the surface's edge. A glass surface starts out clear.
@@ -435,11 +437,50 @@ impl Pen<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Draws a letter that is a picture. `area` has to hold all of it.
+    fn sticker(&self, text: &str, area: Rect, format: &IDWriteTextFormat, brush: &ID2D1Brush) -> Result<()> {
+        let (left, top, zoom) = self.origin.get();
+        let mut stickers = self.canvas.stickers.borrow_mut();
+        // One that was drawn a little larger will do while it moves.
+        let fits = |(drawn, scale, _): &(String, f32, ID2D1Bitmap)| drawn == text && (zoom..=zoom * 1.12).contains(scale);
+        unsafe {
+            if !stickers.iter().any(fits) {
+                let size = D2D_SIZE_F { width: area.w * zoom, height: area.h * zoom };
+                let target = self.canvas.target.CreateCompatibleRenderTarget(Some(&size), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE)?;
+                target.BeginDraw();
+                target.Clear(None);
+                target.SetTransform(&Matrix3x2 { M11: zoom, M12: 0.0, M21: 0.0, M22: zoom, M31: -area.x * zoom, M32: -area.y * zoom });
+                let units: Vec<u16> = text.encode_utf16().collect();
+                target.DrawText(&units, format, &area.d2d(), brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+                target.EndDraw(None, None)?;
+                if stickers.len() >= 100 {
+                    stickers.clear();
+                }
+                stickers.push((text.into(), zoom, target.GetBitmap()?));
+            }
+            // The smallest that fits is the sharpest.
+            let best = stickers.iter().filter(|sticker| fits(sticker)).min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((_, scale, bitmap)) = best {
+                let (mut across, mut down) = (0.0, 0.0);
+                self.target.GetDpi(&mut across, &mut down);
+                // On whole pixels it stays sharp.
+                let whole = |start: f32, at: f32| (((start + at * zoom) * across / 96.0).round() * 96.0 / across - start) / zoom;
+                let size = bitmap.GetSize();
+                let area = rect(whole(left, area.x), whole(top, area.y), size.width / scale, size.height / scale);
+                self.target.DrawBitmap(bitmap, Some(&area.d2d()), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+            }
+        }
+        Ok(())
+    }
+
     pub fn text_in(&self, face: Face, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
         let units: Vec<u16> = text.encode_utf16().collect();
         if let (Ok(format), Some(brush)) = (self.tools.format(face, size, weight, align), self.brush(Fill::Color(value), area)) {
-            let options = if face == Face::Picture { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT } else { D2D1_DRAW_TEXT_OPTIONS_CLIP };
-            let measure = DWRITE_MEASURING_MODE_NATURAL;
+            if face == Face::Picture {
+                let _ = self.sticker(text, area, &format, &brush);
+                return;
+            }
+            let (options, measure) = (D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             unsafe { self.target.DrawText(&units, &format, &area.d2d(), &brush, options, measure) };
         }
     }

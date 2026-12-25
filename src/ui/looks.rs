@@ -68,14 +68,14 @@ const CLASSIC_PLACE: Place = Place {
     page: rect(626.0, 17.0, 38.0, 38.0),
     power: rect(674.0, 18.0, 76.0, 36.0),
     logo: LOGO,
-    previous: rect(40.0, 457.0, 42.0, 42.0),
-    next: rect(86.0, 457.0, 42.0, 42.0),
+    previous: rect(40.0, 481.0, 42.0, 42.0),
+    next: rect(86.0, 481.0, 42.0, 42.0),
     voice: VOICE,
     star: rect(VOICE.x + VOICE.w - 58.0, VOICE.y + 6.0, 28.0, 28.0),
-    play: rect(370.0, 457.0, 42.0, 42.0),
+    play: rect(370.0, 481.0, 42.0, 42.0),
     volume: VOLUME,
-    percent: rect(634.0, 457.0, 42.0, 42.0),
-    stereo: rect(680.0, 466.0, 60.0, 24.0),
+    percent: rect(634.0, 481.0, 42.0, 42.0),
+    stereo: rect(680.0, 490.0, 60.0, 24.0),
     favorites: None,
 };
 
@@ -315,8 +315,17 @@ const RETRO: usize = 6;
 const BUTTONS: usize = 7;
 const FUN: usize = 8;
 
+/// Words in front of a page.
+pub(super) fn draw_note(pen: &Pen, theme: &Theme, y: f32, text: &str) {
+    let wide = (pen.measure(text, 13.0, 600) + 36.0).min(720.0);
+    let note = rect((WIDTH - wide) / 2.0, y, wide, 36.0);
+    pen.fill(note.inset(0.0, 3.0, 0.0, -3.0), 12.0, Fill::Color(0x00000050));
+    pen.fill(note, 12.0, Fill::Color(theme.ink));
+    pen.text(text, note.inset(10.0, 0.0, 10.0, 1.0), 13.0, 600, Align::Center, theme.paper);
+}
+
 /// The picture of a sound.
-fn draw_sound(pen: &Pen, area: Rect, name: &str, kind: usize, down: f32, dark: bool) {
+pub(super) fn draw_sound(pen: &Pen, area: Rect, name: &str, kind: usize, down: f32, dark: bool) {
     let Some(picture) = subject(name, kind) else { return draw_picture(pen, area, kind, tone(name), down, dark) };
     pen.zoomed(area.x, area.y, area.w / 200.0, || {
         pen.path("M20,191 Q20,182 100,182 Q180,182 180,191 Q180,200 100,200 Q20,200 20,191 Z", (0.0, 0.0), (200.0, 204.0), Fill::Color(if dark { 0x00000060 } else { 0x00000026 }));
@@ -628,13 +637,8 @@ impl App {
         }
         lit.into_iter().for_each(|(item, travel, hover)| draw_cap(pen, theme, board.caps, item, travel, hover));
         // Only what the user has to know comes in front of the keys.
-        let quiet = self.quiet_now().map(|app| format!("Staying quiet in {}.", app_label(app)));
-        if let Some(text) = self.notice.clone().or(quiet).or_else(|| self.hush().map(str::to_owned)) {
-            let wide = (pen.measure(&text, 13.0, 600) + 36.0).min(720.0);
-            let note = rect((WIDTH - wide) / 2.0, 496.0, wide, 36.0);
-            pen.fill(note.inset(0.0, 3.0, 0.0, -3.0), 12.0, Fill::Color(0x00000050));
-            pen.fill(note, 12.0, Fill::Color(theme.ink));
-            pen.text(&text, note.inset(10.0, 0.0, 10.0, 1.0), 13.0, 600, Align::Center, theme.paper);
+        if let Some(text) = self.news().or_else(|| self.hush().map(str::to_owned)) {
+            draw_note(pen, theme, 496.0, &text);
         }
     }
 
