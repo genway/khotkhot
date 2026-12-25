@@ -19,6 +19,12 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal
       - run: cargo test
       - run: cargo build --release
@@ -54,15 +60,23 @@ jobs:
     runs-on: ${{ matrix.machine }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool rpm flatpak flatpak-builder x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils fonts-noto-core
+          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool rpm flatpak flatpak-builder x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils python3-evdev fonts-noto-core
       - run: xvfb-run -a cargo test --workspace
       - if: always()
         run: cargo build --release
       - if: always()
         run: linux/try.sh target/release/khotkhot out
+      - if: always()
+        run: xvfb-run -a dbus-run-session linux/try-wayland.sh target/release/khotkhot out
       - if: always()
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -85,6 +99,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
       - run: cargo test --workspace
       - if: always()
