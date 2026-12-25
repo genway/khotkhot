@@ -60,6 +60,8 @@ pub enum Face {
     Narrow,
     /// All letters are equally wide, as on the display of a machine.
     Machine,
+    /// Small pictures in color, which every system has among its letters.
+    Picture,
 }
 
 type Point = (f32, f32);

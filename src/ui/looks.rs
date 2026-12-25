@@ -1,7 +1,7 @@
 //! The looks of the page of keys. Each has the same controls and keys, in places and shapes of its own.
 
 use super::*;
-use crate::draw::Face;
+use crate::draw::{Face, has_new_pictures};
 
 pub const LOOKS: [&str; 6] = ["Classic", "Console", "Stage", "Switches", "Studio", "Booth"];
 const CONSOLE: usize = 1;
@@ -51,15 +51,17 @@ pub struct Place {
     /// The words beside the volume.
     percent: Rect,
     pub stereo: Rect,
+    /// Goes straight to the favorites. The first look has them one click further.
+    pub favorites: Option<Rect>,
 }
 
 const BOARDS: [Board; LOOKS.len()] = [
     Board { x: 51.0, y: 111.0, w: 680.0, step: 42.0, tall: 40.0, gap: 2.0, lean: 1.6, caps: Caps::Carved },
-    Board { x: 24.0, y: 212.0, w: 734.0, step: 44.0, tall: 42.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
-    Board { x: 24.0, y: 200.0, w: 735.0, step: 46.0, tall: 43.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
-    Board { x: 44.0, y: 246.0, w: 694.0, step: 38.0, tall: 36.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
-    Board { x: 24.0, y: 200.0, w: 735.0, step: 46.0, tall: 43.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
-    Board { x: 24.0, y: 218.0, w: 734.0, step: 44.0, tall: 42.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 24.0, y: 228.0, w: 734.0, step: 50.0, tall: 48.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 24.0, y: 204.0, w: 735.0, step: 55.0, tall: 52.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
+    Board { x: 34.0, y: 234.0, w: 714.0, step: 42.0, tall: 40.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 24.0, y: 212.0, w: 735.0, step: 54.0, tall: 51.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
+    Board { x: 24.0, y: 232.0, w: 734.0, step: 49.0, tall: 47.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
 ];
 
 const CLASSIC_PLACE: Place = Place {
@@ -74,72 +76,78 @@ const CLASSIC_PLACE: Place = Place {
     volume: VOLUME,
     percent: rect(634.0, 457.0, 42.0, 42.0),
     stereo: rect(680.0, 466.0, 60.0, 24.0),
+    favorites: None,
 };
 
-/// The other looks have their logo and switch in the title bar.
-const HEAD: Place = Place { page: rect(590.0, -31.0, 34.0, 30.0), power: rect(632.0, -28.0, 44.0, 24.0), logo: rect(18.0, -31.0, 98.0, 30.0), ..CLASSIC_PLACE };
+/// The other looks have everything about the app in one tall title bar.
+const HEAD: Place = Place { page: rect(578.0, -26.0, 40.0, 40.0), power: rect(628.0, -19.0, 48.0, 26.0), logo: rect(18.0, -29.0, 170.0, 48.0), ..CLASSIC_PLACE };
 
 const PLACES: [Place; LOOKS.len()] = [
     CLASSIC_PLACE,
     Place {
-        previous: rect(20.0, 142.0, 48.0, 44.0),
-        play: rect(77.0, 142.0, 110.0, 44.0),
-        next: rect(196.0, 142.0, 48.0, 44.0),
-        star: rect(253.0, 142.0, 48.0, 44.0),
-        stereo: rect(310.0, 142.0, 106.0, 44.0),
-        voice: rect(425.0, 142.0, 135.0, 44.0),
-        volume: rect(598.0, 12.0, 146.0, 146.0),
-        percent: rect(598.0, 162.0, 146.0, 20.0),
+        previous: rect(20.0, 160.0, 48.0, 44.0),
+        play: rect(76.0, 160.0, 58.0, 44.0),
+        next: rect(142.0, 160.0, 48.0, 44.0),
+        star: rect(198.0, 160.0, 48.0, 44.0),
+        stereo: rect(254.0, 160.0, 100.0, 44.0),
+        favorites: Some(rect(362.0, 160.0, 48.0, 44.0)),
+        voice: rect(418.0, 160.0, 142.0, 44.0),
+        volume: rect(598.0, 28.0, 146.0, 146.0),
+        percent: rect(598.0, 180.0, 146.0, 20.0),
         ..HEAD
     },
     Place {
-        star: rect(22.0, 16.0, 30.0, 30.0),
-        voice: rect(24.0, 46.0, 566.0, 84.0),
-        previous: rect(604.0, 66.0, 44.0, 44.0),
-        play: rect(654.0, 66.0, 44.0, 44.0),
-        next: rect(704.0, 66.0, 44.0, 44.0),
-        volume: rect(58.0, 148.0, 540.0, 24.0),
-        percent: rect(606.0, 148.0, 46.0, 24.0),
-        stereo: rect(656.0, 143.0, 100.0, 34.0),
+        star: rect(18.0, 24.0, 40.0, 40.0),
+        voice: rect(24.0, 60.0, 566.0, 80.0),
+        previous: rect(604.0, 78.0, 44.0, 44.0),
+        play: rect(654.0, 78.0, 44.0, 44.0),
+        next: rect(704.0, 78.0, 44.0, 44.0),
+        volume: rect(58.0, 157.0, 400.0, 24.0),
+        percent: rect(466.0, 157.0, 46.0, 24.0),
+        favorites: Some(rect(524.0, 151.0, 122.0, 36.0)),
+        stereo: rect(656.0, 151.0, 100.0, 36.0),
         ..HEAD
     },
     Place {
-        previous: rect(50.0, 78.0, 44.0, 44.0),
-        next: rect(686.0, 78.0, 44.0, 44.0),
-        voice: rect(212.0, 184.0, 356.0, 44.0),
-        star: rect(166.0, 184.0, 44.0, 44.0),
-        play: rect(570.0, 184.0, 44.0, 44.0),
-        volume: rect(66.0, 508.0, 220.0, 24.0),
-        percent: rect(292.0, 508.0, 46.0, 24.0),
-        stereo: rect(646.0, 503.0, 100.0, 34.0),
+        previous: rect(50.0, 84.0, 44.0, 44.0),
+        next: rect(686.0, 84.0, 44.0, 44.0),
+        voice: rect(212.0, 180.0, 356.0, 42.0),
+        star: rect(166.0, 180.0, 42.0, 42.0),
+        play: rect(570.0, 180.0, 42.0, 42.0),
+        volume: rect(66.0, 507.0, 320.0, 24.0),
+        percent: rect(394.0, 507.0, 46.0, 24.0),
+        favorites: Some(rect(514.0, 501.0, 122.0, 36.0)),
+        stereo: rect(646.0, 501.0, 100.0, 36.0),
         ..HEAD
     },
     Place {
-        voice: rect(232.0, 44.0, 350.0, 54.0),
-        previous: rect(228.0, 116.0, 44.0, 44.0),
-        play: rect(278.0, 116.0, 44.0, 44.0),
-        next: rect(328.0, 116.0, 44.0, 44.0),
-        star: rect(378.0, 116.0, 44.0, 44.0),
-        stereo: rect(434.0, 121.0, 100.0, 34.0),
-        volume: rect(606.0, 12.0, 146.0, 146.0),
-        percent: rect(606.0, 162.0, 146.0, 20.0),
+        voice: rect(232.0, 58.0, 350.0, 54.0),
+        previous: rect(226.0, 130.0, 44.0, 44.0),
+        play: rect(274.0, 130.0, 44.0, 44.0),
+        next: rect(322.0, 130.0, 44.0, 44.0),
+        star: rect(370.0, 130.0, 44.0, 44.0),
+        favorites: Some(rect(418.0, 130.0, 44.0, 44.0)),
+        stereo: rect(476.0, 134.0, 100.0, 36.0),
+        volume: rect(606.0, 28.0, 146.0, 146.0),
+        percent: rect(606.0, 178.0, 146.0, 20.0),
         ..HEAD
     },
     Place {
-        previous: rect(20.0, 154.0, 44.0, 44.0),
-        play: rect(73.0, 154.0, 44.0, 44.0),
-        next: rect(126.0, 154.0, 44.0, 44.0),
-        star: rect(179.0, 154.0, 44.0, 44.0),
-        volume: rect(266.0, 164.0, 196.0, 24.0),
-        percent: rect(468.0, 164.0, 46.0, 24.0),
-        stereo: rect(520.0, 154.0, 106.0, 44.0),
-        voice: rect(635.0, 154.0, 125.0, 44.0),
+        previous: rect(20.0, 167.0, 44.0, 44.0),
+        play: rect(72.0, 167.0, 44.0, 44.0),
+        next: rect(124.0, 167.0, 44.0, 44.0),
+        star: rect(176.0, 167.0, 44.0, 44.0),
+        volume: rect(264.0, 177.0, 158.0, 24.0),
+        percent: rect(428.0, 177.0, 42.0, 24.0),
+        stereo: rect(474.0, 167.0, 100.0, 44.0),
+        favorites: Some(rect(582.0, 167.0, 44.0, 44.0)),
+        voice: rect(634.0, 167.0, 126.0, 44.0),
         ..HEAD
     },
 ];
 
 /// The dark display of the console and the booth.
-const DISPLAYS: [Rect; 2] = [rect(20.0, 12.0, 540.0, 118.0), rect(20.0, 12.0, 740.0, 130.0)];
+const DISPLAYS: [Rect; 2] = [rect(20.0, 30.0, 540.0, 118.0), rect(20.0, 30.0, 740.0, 126.0)];
 const GLASS: u32 = 0x211a17ff;
 const GLOW: u32 = 0xff8a4fff;
 const DIM: u32 = 0xd98a63ff;
@@ -150,9 +158,9 @@ type Slot = (f32, f32, f32);
 /// The pictures beside each other, from the middle to the side: the middle one's place and bottom edge, then the slots. The last is out of sight.
 fn slots(look: usize) -> Option<((f32, f32), &'static [Slot])> {
     match look {
-        SWITCHES => Some(((390.0, 176.0), &[(152.0, 0.0, 1.0), (92.0, 150.0, 0.85), (62.0, 246.0, 0.55), (34.0, 300.0, 0.0)])),
-        STUDIO => Some(((116.0, 170.0), &[(136.0, 0.0, 1.0), (44.0, 80.0, 0.5), (24.0, 96.0, 0.0)])),
-        BOOTH => Some(((90.0, 130.0), &[(104.0, 0.0, 1.0), (70.0, 40.0, 0.0)])),
+        SWITCHES => Some(((390.0, 178.0), &[(144.0, 0.0, 1.0), (92.0, 150.0, 0.85), (62.0, 246.0, 0.55), (34.0, 300.0, 0.0)])),
+        STUDIO => Some(((116.0, 184.0), &[(136.0, 0.0, 1.0), (44.0, 80.0, 0.5), (24.0, 96.0, 0.0)])),
+        BOOTH => Some(((92.0, 146.0), &[(102.0, 0.0, 1.0), (70.0, 40.0, 0.0)])),
         _ => None,
     }
 }
@@ -256,13 +264,71 @@ fn tone(name: &str) -> u32 {
     known.map_or_else(|| TONES[name.bytes().fold(7usize, |sum, byte| sum * 31 % 9973 + byte as usize) % 17].1, |(_, color)| *color)
 }
 
+/// What sounds are about, by the words in their names. A second picture is for systems without the first. The first match counts.
+#[rustfmt::skip]
+const SUBJECTS: &[(&str, &str, &str)] = &[
+    // Longer names, before a word of theirs that means something else alone.
+    ("typewriter bell", "🔔", ""), ("typewriter", "", ""), ("finger snap", "🫰", "👌"), ("finger slap", "✋", ""), ("bubble", "🫧", "🎈"), ("mouth pop", "👄", ""),
+    ("animal farm", "🐾", ""), ("music box", "🎼", ""), ("toy piano", "🎹", ""), ("wood block", "🪵", "🌳"), ("glass marble", "🔮", ""), ("folk drum", "🪘", "🥁"),
+    ("air horn", "📢", ""), ("clown", "🤡", ""), ("party", "🥳", ""), ("water drop", "💧", ""), ("record", "💿", ""), ("retro game", "👾", ""), ("slide whistle", "📯", ""),
+    ("squeaky toy", "🧸", ""), ("tongue", "👅", ""), ("level up", "🏆", ""), ("metal pipe", "🔧", ""), ("wrong", "❌", ""), ("pew", "🛸", ""), ("arcade", "🕹\u{fe0f}", ""),
+    ("camera latch", "📷", ""), ("game", "🎮", ""), ("handheld", "🎮", ""), ("gx boy", "🎮", ""), ("grand piano", "🎹", ""), ("spaced", "🚀", ""), ("cyberdeck", "🤖", ""),
+    // Animals.
+    ("bird", "🐦", ""), ("cat", "🐱", ""), ("chicken", "🐔", ""), ("cow", "🐮", ""), ("duck", "🦆", ""), ("quack", "🦆", ""), ("frog", "🐸", ""), ("monkey", "🐵", ""),
+    ("pig", "🐷", ""), ("puppy", "🐶", ""), ("dog", "🐶", ""), ("sheep", "🐑", ""), ("horse", "🐴", ""), ("lion", "🦁", ""), ("goat", "🐐", ""), ("bee", "🐝", ""),
+    // Music.
+    ("bongo", "🪘", "🥁"), ("drum", "🥁", ""), ("piano", "🎹", ""), ("synth", "🎛\u{fe0f}", ""), ("guitar", "🎸", ""), ("nylon", "🎸", ""), ("pizzicato", "🎻", ""), ("violin", "🎻", ""),
+    ("kalimba", "🎶", ""), ("tonal", "🎵", ""), ("mallet", "🔨", ""), ("bell", "🔔", ""), ("horn", "📯", ""), ("chiptune", "👾", ""), ("music", "🎵", ""), ("song", "🎵", ""),
+    // People.
+    ("fart", "💨", ""), ("পাদ", "💨", ""), ("slap", "✋", ""), ("snap", "🫰", "👌"), ("clap", "👏", ""), ("punch", "👊", ""), ("bruh", "😑", ""), ("burp", "🥤", ""), ("gasp", "😱", ""),
+    ("hey", "👋", ""), ("hiccup", "🥴", ""), ("huh", "🤔", ""), ("kiss", "💋", ""), ("nope", "🙅", ""), ("oof", "🤕", ""), ("sneeze", "🤧", ""), ("uh-oh", "😬", ""), ("wow", "😮", ""),
+    ("yay", "🙌", ""), ("ta-da", "🎉", ""), ("scream", "😱", ""), ("laugh", "😂", ""), ("meme", "😂", ""), ("joy", "😄", ""), ("silent", "🤫", ""),
+    // Things.
+    ("boing", "🏀", ""), ("bonk", "🏏", ""), ("camera", "📸", ""), ("cha-ching", "💰", ""), ("coin", "🪙", "💰"), ("crunch", "🍪", ""), ("ding", "🛎\u{fe0f}", ""), ("boom", "💥", ""),
+    ("jump", "🍄", ""), ("squish", "🧽", ""), ("zap", "⚡", ""), ("laser", "🔦", ""), ("shotgun", "🔫", ""), ("gun", "🔫", ""), ("sci-fi", "👽", ""), ("droplet", "💧", ""), ("rain", "🌧\u{fe0f}", ""),
+    ("hitmarker", "🎯", ""), ("osu", "⭕", ""), ("pop", "🎈", ""), ("click", "👆", ""), ("mouse", "🖱\u{fe0f}", ""), ("ergo", "🖲\u{fe0f}", ""), ("microscope", "🔬", ""),
+    ("treadmill", "👟", ""), ("remote", "📺", ""), ("lamp", "💡", ""), ("lock", "🔒", ""), ("dice", "🎲", ""), ("radio", "📻", ""), ("beep", "📟", ""), ("phone", "📱", ""),
+    ("macbook", "💻", ""), ("laptop", "💻", ""), ("commodore", "🖥\u{fe0f}", ""), ("electric", "🔌", ""), ("old pc", "🖥\u{fe0f}", ""), ("pudding", "🍮", ""), ("marshmallow", "☁\u{fe0f}", ""), ("velvet", "🧣", ""), ("cozy", "🧸", ""),
+];
+
+/// The picture that says what a sound is, unless it is a kind of key.
+fn subject(name: &str, kind: usize) -> Option<&'static str> {
+    // Switches have names like Panda and Kangaroo.
+    if kind < SOFT {
+        return None;
+    }
+    let name = format!(" {}", name.to_lowercase());
+    // Whole words, or more than one of the thing.
+    let is_word = |word: &str| {
+        name.match_indices(word).any(|(at, _)| {
+            let after = name[at + word.len()..].trim_start_matches('s');
+            name[..at].ends_with([' ', '-', '_', '(']) && !after.starts_with(char::is_alphabetic)
+        })
+    };
+    let (_, new, old) = SUBJECTS.iter().find(|(word, ..)| is_word(word))?;
+    let picture = if old.is_empty() || has_new_pictures() { new } else { old };
+    (!picture.is_empty()).then_some(*picture)
+}
+
+const SOFT: usize = 5;
+const RETRO: usize = 6;
+const BUTTONS: usize = 7;
+const FUN: usize = 8;
+
+/// The picture of a sound.
+fn draw_sound(pen: &Pen, area: Rect, name: &str, kind: usize, down: f32, dark: bool) {
+    let Some(picture) = subject(name, kind) else { return draw_picture(pen, area, kind, tone(name), down, dark) };
+    pen.zoomed(area.x, area.y, area.w / 200.0, || {
+        pen.path("M20,191 Q20,182 100,182 Q180,182 180,191 Q180,200 100,200 Q20,200 20,191 Z", (0.0, 0.0), (200.0, 204.0), Fill::Color(if dark { 0x00000060 } else { 0x00000026 }));
+        // It gives way on the floor.
+        pen.zoomed(100.0, 188.0, 1.0 - 0.09 * down, || {
+            pen.text_in(Face::Picture, picture, rect(-150.0, -196.0, 300.0, 204.0), 132.0, 400, Align::Center, 0x808080ff);
+        });
+    });
+}
+
 /// Pictures are on a grid of 200 by 204. `down` is 1 while a key is held.
 fn draw_picture(pen: &Pen, area: Rect, kind: usize, color: u32, down: f32, dark: bool) {
-    const SOFT: usize = 5;
-    const RETRO: usize = 6;
-    const BUTTONS: usize = 7;
-    const FUN: usize = 8;
-    const MEMES: usize = 9;
     let (deep, light) = (mix(color, BLACK, 70), mix(color, WHITE, 90));
     pen.zoomed(area.x, area.y, area.w / 200.0, || {
         let shape = |path: &'static str, y: f32, color: u32| pen.path(path, (0.0, y), (200.0, 204.0), Fill::Color(color));
@@ -280,18 +346,24 @@ fn draw_picture(pen: &Pen, area: Rect, kind: usize, color: u32, down: f32, dark:
                 shape("M62,42 H138 Q144,42 145,48 L146,54 H54 L55,48 Q56,42 62,42 Z", y, light);
             }
             RETRO => {
-                // A key of a typewriter on its arm.
-                shape("M30,176 H170 V190 H30 Z", 0.0, 0x20262dff);
-                shape("M92,100 H108 V178 H92 Z", 16.0 * down, 0x8b9198ff);
-                shape("M92,100 H98 V178 H92 Z", 16.0 * down, 0xb9bfc6ff);
-                pen.shifted(0.0, 16.0 * down, || {
-                    pen.dot((100.0, 74.0), 56.0, 0x5d646cff);
-                    pen.dot((100.0, 68.0), 56.0, 0xc9ced4ff);
-                    pen.dot((100.0, 68.0), 48.0, deep);
-                    pen.dot((100.0, 66.0), 45.0, color);
-                    let ink = if color >> 24 > 0xb0 && color >> 16 & 0xff > 0xa0 { 0x2a221cff } else { 0xfffaf0ff };
-                    pen.line("M86,46 V86 M112,46 L87,68 L113,86", (0.0, 0.0), 1.0, ink, 8.0);
-                });
+                // A typewriter, whose carriage moves with the keys.
+                let x = -9.0 * down;
+                let moved = |path: &'static str, color| pen.path(path, (x, 0.0), (200.0, 204.0), Fill::Color(color));
+                moved("M62,8 H138 V84 H62 Z", 0xfffdf8ff);
+                moved("M74,24 H126 V28 H74 Z M74,38 H126 V42 H74 Z M74,52 H108 V56 H74 Z", 0xb9b2a6ff);
+                moved("M30,66 H170 Q176,66 176,72 V84 Q176,90 170,90 H30 Q24,90 24,84 V72 Q24,66 30,66 Z", 0x2b3037ff);
+                moved("M12,70 H24 V86 H12 Z M176,70 H188 V86 H176 Z", 0x8b9198ff);
+                shape("M46,88 H154 Q162,88 164,96 L184,166 Q188,186 170,186 H30 Q12,186 16,166 L36,96 Q38,88 46,88 Z", 0.0, deep);
+                shape("M46,86 H154 Q162,86 164,94 L182,158 Q186,176 168,176 H32 Q14,176 18,158 L36,94 Q38,86 46,86 Z", 0.0, color);
+                shape("M58,94 H142 L146,108 H54 Z", 0.0, 0x20262dff);
+                for (row, (y, count)) in [(122.0, 7), (139.0, 8), (156.0, 9)].into_iter().enumerate() {
+                    for i in 0..count {
+                        let sinks = if row == 1 && i == 4 { 5.0 * down } else { 0.0 };
+                        let at = (100.0 + (i as f32 - (count - 1) as f32 / 2.0) * 15.0, y + sinks);
+                        pen.dot((at.0, at.1 + 2.0), 5.6, 0x20262dff);
+                        pen.dot(at, 5.4, 0xfff6e4ff);
+                    }
+                }
             }
             BUTTONS => {
                 // A button of an arcade.
@@ -305,27 +377,16 @@ fn draw_picture(pen: &Pen, area: Rect, kind: usize, color: u32, down: f32, dark:
                     shape("M62,78 Q66,64 100,63 Q86,70 82,80 Q70,86 62,78 Z", y, light);
                 });
             }
-            FUN => {
-                // A duck for the bath, which gives way.
-                pen.zoomed(100.0, 188.0, 1.0 - 0.06 * down, || {
-                    let shape = |path, color| pen.path(path, (-100.0, -188.0), (200.0, 204.0), Fill::Color(color));
-                    shape("M24,122 Q40,136 62,122 Q92,102 128,116 Q152,124 176,104 Q190,150 156,176 Q100,196 52,176 Q22,158 24,122 Z", mix(color, BLACK, 34));
-                    shape("M24,122 Q40,136 62,122 Q92,102 128,116 Q152,124 176,104 Q180,122 176,138 Q130,160 86,150 Q44,152 24,122 Z", color);
-                    pen.dot((-26.0, -114.0), 42.0, color);
-                    shape("M44,70 Q14,66 8,80 Q20,96 48,90 Z", if color == 0xee7d26ff { 0xf7cb3aff } else { 0xee7d26ff });
-                    shape("M8,80 Q26,82 48,79 L48,90 Q20,96 8,80 Z", 0xc95c12ff);
-                    pen.dot((-40.0, -126.0), 6.5, 0x241c14ff);
-                    pen.dot((-42.0, -128.0), 2.0, WHITE);
-                    shape("M96,132 Q124,124 150,134 Q138,160 108,156 Q94,148 96,132 Z", mix(color, BLACK, 58));
+            FUN..MINE => {
+                // A note, for what has no picture of its own.
+                pen.zoomed(100.0, 188.0, 1.0 - 0.09 * down, || {
+                    let shape = |path, x: f32, color| pen.path(path, (x - 100.0, -188.0), (200.0, 204.0), Fill::Color(color));
+                    for (x, color) in [(5.0, deep), (0.0, color)] {
+                        shape("M70,40 L164,18 V44 L84,63 V150 H70 Z M150,40 H164 V128 H150 Z", x, color);
+                        pen.dot((x - 48.0, -36.0), 24.0, color);
+                        pen.dot((x + 46.0, -58.0), 24.0, color);
+                    }
                 });
-            }
-            MEMES => {
-                // Someone laughs in a speech balloon.
-                shape("M36,26 H164 Q188,26 188,50 V128 Q188,152 164,152 H112 L74,186 V152 H36 Q12,152 12,128 V50 Q12,26 36,26 Z", 6.0, deep);
-                shape("M36,20 H164 Q188,20 188,44 V122 Q188,146 164,146 H112 L74,180 V146 H36 Q12,146 12,122 V44 Q12,20 36,20 Z", 0.0, color);
-                pen.line("M48,68 L64,56 L80,68 M120,68 L136,56 L152,68", (0.0, 0.0), 1.0, 0x1b1714ff, 9.0);
-                shape(if down > 0.5 { "M52,82 H148 Q146,138 100,138 Q54,138 52,82 Z" } else { "M56,86 H144 Q138,120 100,120 Q62,120 56,86 Z" }, 0.0, 0x1b1714ff);
-                shape("M70,90 H130 V97 H70 Z", 0.0, 0xfffdf8ff);
             }
             MINE => {
                 // A tape for the user's own sounds.
@@ -480,7 +541,7 @@ impl App {
             let (voice, id) = (&self.voices[i], Id::Row(i));
             let hover = if by == 0 { 0.0 } else { self.ease(Part::Hover, id, self.is_over(id), 120, whole) };
             let lit = here.2 + 0.15 * hover;
-            pen.faded(lit.min(1.0), || draw_picture(pen, picture_area(middle, here), voice.kind, tone(&voice.name), if by == 0 { down } else { 0.0 }, theme.dark || look == BOOTH));
+            pen.faded(lit.min(1.0), || draw_sound(pen, picture_area(middle, here), &voice.name, voice.kind, if by == 0 { down } else { 0.0 }, theme.dark || look == BOOTH));
         }
     }
 
@@ -488,22 +549,17 @@ impl App {
         self.shown.get().is_none() && self.hover == Some(id)
     }
 
-    /// Bars that jump where the key is on the keyboard, over a calm row that belongs to the sound.
+    /// A quiet line of dots that swells where the key is on the keyboard, and settles again.
     fn draw_beat(&self, pen: &Pen, area: Rect, count: usize) {
         let held = !self.pressed.is_empty();
-        let lit = self.ease(Part::Lamp, Id::Play, held, if held { 40 } else { 420 }, area.inset(-2.0, -2.0, -2.0, -2.0));
-        let (place, press) = self.beat;
-        let chance = |i: usize, from: u32| ((i as u32 + 3).wrapping_mul(0x9e37_79b1) ^ from.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0xc2b2_ae35) as f32 / u32::MAX as f32;
+        let lit = self.ease(Part::Lamp, Id::Play, held, if held { 70 } else { 520 }, area.inset(-2.0, -2.0, -2.0, -2.0));
         let step = area.w / count as f32;
         for i in 0..count {
-            let x = area.x + step * i as f32;
-            let bar = |height: f32, color| pen.fill(rect(x, area.y + area.h - height, step * 0.6, height), 1.0, Fill::Color(color));
-            bar(4.0 + 9.0 * chance(i, self.voice as u32), 0x6a4430ff);
-            let far = (i as f32 / count as f32 - place) * 5.0;
-            let high = ((-far * far).exp() * 0.8 + 0.25 * chance(i, press)) * lit;
-            if high > 0.03 {
-                bar(area.h * high.min(1.0), 0xff7a3cff);
-            }
+            let far = (i as f32 + 0.5) / count as f32 - self.beat;
+            let swell = (-far * far * 90.0).exp() * (0.72 + 0.28 * (far * 60.0).cos()) * lit;
+            let height = 3.0 + (area.h - 6.0) * swell;
+            let bar = rect(area.x + step * i as f32 + step / 2.0 - 1.5, area.y + (area.h - height) / 2.0, 3.0, height);
+            pen.fill(bar, 1.5, Fill::Color(mix(0x7a5340ff, GLOW, (swell * 400.0).min(256.0) as u32)));
         }
     }
 
@@ -521,7 +577,7 @@ impl App {
         line(KINDS[voice.kind], rect(text.x, text.y, text.w, 34.0), 14.0, 400, Align::Right, DIM);
         let words = if on { format!("{}%", self.settings.volume) } else { "off".into() };
         line(&words, rect(text.x, text.y + text.h - 20.0, text.w, 20.0), 14.0, 400, Align::Right, DIM);
-        self.draw_beat(pen, rect(text.x, text.y + 44.0, text.w - 90.0, text.h - 44.0), if look == BOOTH { 48 } else { 40 });
+        self.draw_beat(pen, rect(text.x, text.y + 42.0, text.w - 70.0, text.h - 44.0), if look == BOOTH { 72 } else { 58 });
     }
 
     /// The page of keys in every look but the first.
@@ -540,8 +596,8 @@ impl App {
         }
         let small = |text: &str, area, align, ink| pen.text(text, area, 13.0, 400, align, ink);
         match look {
-            STAGE => small(KINDS[voice.kind], rect(58.0, 16.0, 300.0, 30.0), Align::Left, theme.secondary),
-            STUDIO => small(KINDS[voice.kind], rect(234.0, 22.0, 300.0, 24.0), Align::Left, theme.secondary),
+            STAGE => small(KINDS[voice.kind], rect(60.0, 24.0, 300.0, 40.0), Align::Left, theme.secondary),
+            STUDIO => small(KINDS[voice.kind], rect(234.0, 38.0, 300.0, 22.0), Align::Left, theme.secondary),
             _ => {}
         }
         if self.volume_zone().touches(&area) {
@@ -553,17 +609,6 @@ impl App {
             }
         }
         self.draw_title(pen, theme, View::Keys);
-
-        // The words below the keys. Beside the volume there is room for the first only.
-        let foot = if look == SWITCHES { rect(340.0, 508.0, 300.0, 24.0) } else { rect(26.0, 510.0, 420.0, 24.0) };
-        let quiet = self.quiet_now().map(|app| format!("Staying quiet in {}.", app_label(app)));
-        let hint = self.notice.clone().or(quiet).unwrap_or_else(|| self.hush().unwrap_or("Type anywhere to hear it, or tap a key.").into());
-        let align = if look == SWITCHES { Align::Center } else { Align::Left };
-        small(&hint, foot, align, if self.notice.is_some() { theme.ink } else { theme.secondary });
-        if look != SWITCHES && self.settings.get(Flag::Shortcut) && self.shortcut_ready {
-            let keys = if keys::MAC { "⌥⇧K turns sounds on or off" } else { "Alt+Shift+K turns sounds on or off" };
-            small(keys, rect(454.0, 510.0, 300.0, 24.0), Align::Right, theme.secondary);
-        }
 
         let shown = || items.iter().filter(|item| near(item.id, item.area, area));
         shown().filter(|item| !matches!(item.id, Id::Key(_) | Id::Row(_) | Id::Minimize | Id::Close)).for_each(|item| self.draw_control(pen, theme, look, item));
@@ -582,6 +627,15 @@ impl App {
             }
         }
         lit.into_iter().for_each(|(item, travel, hover)| draw_cap(pen, theme, board.caps, item, travel, hover));
+        // Only what the user has to know comes in front of the keys.
+        let quiet = self.quiet_now().map(|app| format!("Staying quiet in {}.", app_label(app)));
+        if let Some(text) = self.notice.clone().or(quiet).or_else(|| self.hush().map(str::to_owned)) {
+            let wide = (pen.measure(&text, 13.0, 600) + 36.0).min(720.0);
+            let note = rect((WIDTH - wide) / 2.0, 496.0, wide, 36.0);
+            pen.fill(note.inset(0.0, 3.0, 0.0, -3.0), 12.0, Fill::Color(0x00000050));
+            pen.fill(note, 12.0, Fill::Color(theme.ink));
+            pen.text(&text, note.inset(10.0, 0.0, 10.0, 1.0), 13.0, 600, Align::Center, theme.paper);
+        }
     }
 
     fn draw_control(&self, pen: &Pen, theme: &Theme, look: usize, item: &Item) {
@@ -632,6 +686,23 @@ impl App {
                     pen.fill(rect(x - 5.0, y - 5.0, 10.0, 10.0), 1.0, Fill::Color(ink));
                 } else {
                     pen.path("M0,0 L11,6.5 0,13 Z", (x - 4.0, y - 6.5), (11.0, 13.0), Fill::Color(ink));
+                }
+            }
+            Id::Favorites => {
+                let count = self.settings.favorites.len();
+                let face = if raised { draw_button(pen, theme, area, hover, down) } else { bare(area, if area.w > 60.0 { 14 } else { 0 }) };
+                let words = area.w > 60.0;
+                let (x, y) = if words { (face.x + 25.0, face.y + face.h / 2.0) } else { middle(face) };
+                // A list with a star.
+                pen.line("M9.5,4.5 H18 M12,10 H18 M9.5,15.5 H18", (x - 10.0, y - 10.0), 1.0, ink, 1.7);
+                pen.zoomed(x - 11.5, y - 6.0, 0.72, || pen.path(STAR, (0.0, 0.0), (16.0, 16.0), Fill::Color(BRIGHT)));
+                if words {
+                    pen.text("Favorites", face.inset(42.0, 0.0, 4.0, 1.0), 13.5, 600, Align::Left, theme.ink);
+                } else if count > 0 {
+                    // How many there are.
+                    let spot = (face.x + face.w - 7.0, face.y + 7.0);
+                    pen.dot(spot, 8.0, BRIGHT);
+                    pen.text(&count.min(99).to_string(), rect(spot.0 - 10.0, spot.1 - 8.0, 20.0, 15.0), 10.0, 700, Align::Center, ON_ORANGE);
                 }
             }
             Id::Star(_) => {
@@ -815,6 +886,19 @@ mod tests {
                 assert!(a.area.x > 14.0 && a.area.x + a.area.w < WIDTH - 14.0, "{} {}", LOOKS[look], a.name);
                 assert!(keys[i + 1..].iter().all(|b| !a.area.touches(&b.area)), "{} {}", LOOKS[look], a.name);
             }
+        }
+    }
+
+    #[test]
+    fn sounds_have_their_own_pictures() {
+        let of = |name| subject(name, FUN);
+        assert_eq!([of("Bird"), of("Fart"), of("Frog"), of("Duck"), of("Uh-Oh")].map(Option::unwrap), ["🐦", "💨", "🐸", "🦆", "😬"]);
+        assert_ne!(of("Finger Snap"), of("Finger Slap"));
+        // Only whole beginnings of words count, and typewriters and switches are drawn.
+        assert_eq!((of("Dice Popper"), of("Beep"), of("Bongos")), (Some("🎲"), Some("📟"), of("Bongo")));
+        assert_eq!((of("Scatter"), of("Vintage Typewriter"), subject("Glorious Panda", 1)), (None, None, None));
+        for voice in crate::pack::voices().iter().filter(|voice| (FUN..MINE).contains(&voice.kind)) {
+            assert!(of(&voice.name).is_some(), "{} has no picture", voice.name);
         }
     }
 

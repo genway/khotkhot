@@ -283,6 +283,10 @@ pub enum Id {
     Look(u32),
     /// One of `SIZES`.
     Size(u32),
+    /// From the sounds to the keyboard.
+    Back,
+    /// To the favorites among the sounds.
+    Favorites,
 }
 
 impl Id {
@@ -349,6 +353,8 @@ impl Id {
             Id::Updates(on) => (44, on as u64),
             Id::Look(i) => (45, i as u64),
             Id::Size(i) => (46, i as u64),
+            Id::Back => (47, 0),
+            Id::Favorites => (48, 0),
         };
         kind << 32 | value
     }
@@ -433,6 +439,8 @@ pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 10.0);
 /// The part beside the tabs, on the pages of sounds and settings.
 /// The logo in the title.
 const LOGO: Rect = rect(28.0, 9.0, 190.0, 54.0);
+/// The way back is where Windows has it too, before the title.
+const BACK: Rect = rect(30.0, 16.0, 40.0, 40.0);
 /// How long it plays, and when its key goes down, in seconds.
 const LOGO_TIME: f32 = 1.4;
 const LOGO_PRESSES: [f32; 2] = [0.34, 0.72];
@@ -497,11 +505,12 @@ impl App {
     fn items_of(&self, view: View) -> Vec<Item> {
         let item = |id, area, kind, label: &str| Item { id, area, kind, label: label.into() };
         let place = self.place(view);
+        let bar = if view == View::Keys && self.look() > 0 { TOP + 20.0 } else { TOP };
         let page = if view == View::Settings { "Back to the keyboard" } else { "Settings" };
         let mut items = vec![
-            item(Id::Minimize, rect(WIDTH - 92.0, -TOP, 46.0, TOP), Kind::Button, "Minimize"),
-            item(Id::Close, rect(WIDTH - 46.0, -TOP, 46.0, TOP), Kind::Button, "Close"),
-            item(Id::Page, place.page, Kind::Button, page),
+            item(Id::Minimize, rect(WIDTH - 92.0, -TOP, 46.0, bar), Kind::Button, "Minimize"),
+            item(Id::Close, rect(WIDTH - 46.0, -TOP, 46.0, bar), Kind::Button, "Close"),
+            item(Id::Page, if view == View::Settings { BACK } else { place.page }, Kind::Button, page),
             item(Id::Power, place.power, Kind::Switch(!self.settings.paused), "Typing sounds"),
         ];
         if view == View::Settings {
@@ -601,7 +610,14 @@ impl App {
                 }
             }
         }
-        items.push(item(Id::Logo, place.logo, Kind::Button, "Play the KhotKhot logo"));
+        if view == View::Sounds {
+            items.push(item(Id::Back, BACK, Kind::Button, "Back to the keyboard"));
+        } else {
+            items.push(item(Id::Logo, place.logo, Kind::Button, "Play the KhotKhot logo"));
+        }
+        if let Some(area) = place.favorites.filter(|_| view == View::Keys) {
+            items.push(item(Id::Favorites, area, Kind::Button, "Favorites"));
+        }
         items.push(item(Id::Previous, place.previous, Kind::Button, "Previous keyboard"));
         items.push(item(Id::Next, place.next, Kind::Button, "Next keyboard"));
         items.push(item(Id::Voice, place.voice, Kind::List, "Keyboard"));
@@ -762,7 +778,7 @@ impl App {
             pen.fill(rect(30.0, y, 720.0, 1.0), 0.0, Fill::Color(theme.ink & 0xffffff00 | 0xb0));
         }
         let items = if self.shown.get().is_some() { self.items_of(View::Keys) } else { self.items() };
-        let frame = items.iter().filter(|item| matches!(item.id, Id::Page | Id::Power));
+        let frame = items.iter().filter(|item| matches!(item.id, Id::Page | Id::Power | Id::Back));
         frame.filter(|item| near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
     }
 
@@ -777,9 +793,13 @@ impl App {
             self.draw_frame(pen, theme, area);
         }
         if view == View::Settings {
-            return pen.path(include_str!("settings-title.txt"), (30.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
+            return pen.path(include_str!("settings-title.txt"), (84.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
         }
-        self.draw_title(pen, theme, view);
+        if view == View::Sounds {
+            pen.text("Sounds", rect(84.0, 14.0, 300.0, 44.0), 28.0, 700, Align::Left, theme.ink);
+        } else {
+            self.draw_title(pen, theme, view);
+        }
         let deck = rect(30.0, 447.0, 720.0, 62.0);
         pen.fill(deck.inset(0.0, 1.0, 0.0, -2.0), 12.0, Fill::Color(0x00000018));
         self.card(pen, deck, 12.0);
@@ -1084,7 +1104,7 @@ impl App {
                 let ink = if self.in_front { theme.ink } else { theme.secondary };
                 let ink = if item.id == Id::Close { mix(ink, WHITE, strength) } else { ink };
                 let icon = if item.id == Id::Close { "M0,0 L10,10 M10,0 L0,10" } else { "M0,5 L10,5" };
-                pen.line(icon, (area.x + 18.0, area.y + 11.0), 1.0, ink, 1.1);
+                pen.line(icon, (area.x + 18.0, area.y + area.h / 2.0 - 5.0), 1.0, ink, 1.1);
             }
             (Id::Star(_), Kind::Switch(on)) => {
                 let ink = mix(theme.secondary, theme.ink, (hover * 256.0) as u32);
@@ -1267,9 +1287,10 @@ impl App {
                 }
             }
             (Id::Logo, _) => {}
-            (Id::Previous | Id::Next | Id::Page, _) => {
+            (Id::Previous | Id::Next | Id::Page | Id::Back, _) => {
                 let face = button(area);
                 let icon = match item.id {
+                    Id::Back => "M17 10H3m6-6-6 6 6 6",
                     Id::Previous => "M12.5,5 L7.5,10 12.5,15",
                     Id::Next => "M7.5,5 L12.5,10 7.5,15",
                     _ if self.view == View::Settings && self.shown.get().is_none() => "M17 10H3m6-6-6 6 6 6",

@@ -147,8 +147,8 @@ pub struct App {
     theme: &'static ui::Theme,
     /// The look of the small copy that is being drawn in the settings.
     shown: Cell<Option<usize>>,
-    /// Where on the keyboard the last key went down, from 0 to 1, and how many did.
-    beat: (f32, u32),
+    /// Where on the keyboard the last key went down, from 0 to 1.
+    beat: f32,
     /// The user is dragging an edge of the window.
     #[cfg(windows)]
     sizing: bool,
@@ -233,7 +233,7 @@ impl App {
             last_app: None,
             theme: settings.colors(),
             shown: Cell::new(None),
-            beat: (0.5, 0),
+            beat: 0.5,
             #[cfg(windows)]
             sizing: false,
             glass: false,
@@ -391,7 +391,7 @@ impl App {
         let look = self.look();
         if let Some(area) = ui::key_area(look, scan).filter(|_| changed && self.view == View::Keys) {
             if down {
-                self.beat = ((area.x + area.w / 2.0) / ui::WIDTH, self.beat.1.wrapping_add(1));
+                self.beat = (area.x + area.w / 2.0) / ui::WIDTH;
             }
             self.redraw(ui::key_change(look, area));
             self.beating().iter().for_each(|area| self.redraw(*area));
@@ -834,6 +834,12 @@ impl App {
                 self.stop_preview();
                 self.go(if self.view == View::Sounds { View::Keys } else { View::Sounds });
             }
+            Id::Back => self.go(View::Keys),
+            Id::Favorites => {
+                self.stop_preview();
+                self.kind = ui::FAVORITES;
+                self.go(View::Sounds);
+            }
             Id::Row(i) => self.set_voice(i),
             Id::Kind(kind) if kind != self.kind => self.show_kind(kind),
             Id::Tab(tab) if tab != self.tab => {
@@ -1041,10 +1047,19 @@ impl App {
         }
     }
 
+    fn step_back(&mut self) {
+        match self.view {
+            View::Keys => {}
+            View::Sounds => self.activate(Id::Voice),
+            View::Settings => self.activate(Id::Page),
+        }
+    }
+
     /// Returns false for keys that Windows should handle.
     fn key_down(&mut self, key: VIRTUAL_KEY, shift: bool, alt: bool) -> bool {
         match key {
-            VK_ESCAPE if self.view != View::Keys => self.activate(if self.view == View::Sounds { Id::Voice } else { Id::Page }),
+            VK_ESCAPE if self.view != View::Keys => self.step_back(),
+            VK_LEFT if alt => self.step_back(),
             VK_ESCAPE => self.focus = None,
             VK_TAB if !alt => {
                 // One stop for all tabs and one for all sounds. The arrow keys move inside them.
@@ -1443,6 +1458,12 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             // Another window took the mouse in the middle of a press.
             WM_CAPTURECHANGED => {
                 with(|app| app.mouse_up(None));
+            }
+            // The mouse's own button for going back.
+            #[cfg(windows)]
+            WM_XBUTTONUP if wparam.0 >> 16 & 1 != 0 => {
+                with(App::step_back);
+                return LRESULT(1);
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let alt = message == WM_SYSKEYDOWN;

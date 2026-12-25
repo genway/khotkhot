@@ -56,6 +56,7 @@ impl Tools {
                 Face::Plain => (w!("Segoe UI"), DWRITE_FONT_STRETCH_NORMAL),
                 Face::Narrow => (w!("Bahnschrift"), DWRITE_FONT_STRETCH_CONDENSED),
                 Face::Machine => (w!("Consolas"), DWRITE_FONT_STRETCH_NORMAL),
+                Face::Picture => (w!("Segoe UI Emoji"), DWRITE_FONT_STRETCH_NORMAL),
             };
             let format = self.write.CreateTextFormat(family, None, weight, style, stretch, size, w!("en-us"))?;
             format.SetTextAlignment(match align {
@@ -130,6 +131,24 @@ impl Tools {
         self.paths.borrow_mut().insert(data.as_ptr(), path.clone());
         Ok(path)
     }
+}
+
+/// Whether the pictures from 2020 and later are here. Windows 10 stops before them.
+pub fn has_new_pictures() -> bool {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let look = || unsafe {
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let (mut fonts, mut at, mut exists) = (None, 0, false.into());
+        write.GetSystemFontCollection(&mut fonts, false)?;
+        let fonts = fonts.unwrap();
+        fonts.FindFamilyName(w!("Segoe UI Emoji"), &mut at, &mut exists)?;
+        if !exists.as_bool() {
+            return Ok(false);
+        }
+        // The hand that snaps its fingers.
+        fonts.GetFontFamily(at)?.GetFont(0)?.HasCharacter(0x1faf0).map(|has| has.as_bool())
+    };
+    *HAS.get_or_init(|| look().unwrap_or(false))
 }
 
 /// Windows starts a thread for software drawing on every core that it sees, and all of them wake for each small picture.
@@ -419,7 +438,8 @@ impl Pen<'_> {
     pub fn text_in(&self, face: Face, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
         let units: Vec<u16> = text.encode_utf16().collect();
         if let (Ok(format), Some(brush)) = (self.tools.format(face, size, weight, align), self.brush(Fill::Color(value), area)) {
-            let (options, measure) = (D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            let options = if face == Face::Picture { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT } else { D2D1_DRAW_TEXT_OPTIONS_CLIP };
+            let measure = DWRITE_MEASURING_MODE_NATURAL;
             unsafe { self.target.DrawText(&units, &format, &area.d2d(), &brush, options, measure) };
         }
     }

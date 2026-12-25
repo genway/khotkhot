@@ -57,7 +57,7 @@ impl Letters {
             buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
         }
         let look = match face {
-            Face::Plain => Attrs::new().family(Family::SansSerif),
+            Face::Plain | Face::Picture => Attrs::new().family(Family::SansSerif),
             Face::Narrow => Attrs::new().family(Family::SansSerif).stretch(Stretch::Condensed),
             Face::Machine => Attrs::new().family(Family::Monospace),
         };
@@ -81,6 +81,11 @@ impl Letters {
         self.lines.insert(key, line.clone());
         line
     }
+}
+
+/// Whether the pictures from 2020 and later are here. Current systems have them.
+pub fn has_new_pictures() -> bool {
+    true
 }
 
 /// What every surface shares.
