@@ -35,11 +35,17 @@ jobs:
           Copy-Item target/release/khotkhot.exe out/KhotKhot-arm64.exe
           $app = Start-Process out/KhotKhot-arm64.exe -PassThru
           Start-Sleep 6
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
-          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-          $picture.Save("$pwd/out/screen.png")
+          # The picture of the window itself, because the setup of Windows covers the screen of these machines.
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Namespace Win -Name Api -MemberDefinition '
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr target, uint how);'
+          $picture = New-Object Drawing.Bitmap 780, 590
+          $pen = [Drawing.Graphics]::FromImage($picture)
+          $drawn = [Win.Api]::PrintWindow([Win.Api]::FindWindow([NullString]::Value, "KhotKhot"), $pen.GetHdc(), 2)
+          $pen.ReleaseHdc()
+          $picture.Save("$pwd/out/window.png")
+          "Picture taken: $drawn"
           $app.Refresh()
           if ($app.HasExited) { throw "It ended with $($app.ExitCode)" }
           Stop-Process $app
