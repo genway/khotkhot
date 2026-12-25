@@ -52,8 +52,9 @@ echo "window at $X,$Y of ${W}x$H"
 check "the window has its size" $([ "${W:-0}" = 780 ] && [ "${H:-0}" = 590 ] && echo 1 || echo 0)
 seconds() { ps -o time= -p $id | awk -F: '{print $1 * 60 + $2}'; }
 rests() {
-  sleep 1.5; local from=$(seconds); sleep 4; local to=$(seconds)
-  check "it rests $1: from $from to $to seconds of work" $(echo "$from $to" | awk '{print ($2 - $1 <= 0.15)}')
+  # The last keys and the preview move for a few seconds, and then nothing may.
+  sleep 7; local from=$(seconds); sleep 4; local to=$(seconds)
+  check "it rests $1: from $from to $to seconds of work" $(echo "$from $to" | awk '{print ($2 - $1 <= 0.05)}')
 }
 rests "at first"
 click() { /tmp/act click "$1" "$2"; sleep "${3:-1}"; }
