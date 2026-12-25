@@ -52,13 +52,8 @@ impl Tools {
         }
         let format = unsafe {
             let (weight, style) = (DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL);
-            let (family, stretch) = match face {
-                Face::Plain => (w!("Segoe UI"), DWRITE_FONT_STRETCH_NORMAL),
-                Face::Narrow => (w!("Bahnschrift"), DWRITE_FONT_STRETCH_CONDENSED),
-                Face::Machine => (w!("Consolas"), DWRITE_FONT_STRETCH_NORMAL),
-                Face::Picture => (w!("Segoe UI Emoji"), DWRITE_FONT_STRETCH_NORMAL),
-            };
-            let format = self.write.CreateTextFormat(family, None, weight, style, stretch, size, w!("en-us"))?;
+            let family = if face == Face::Picture { w!("Segoe UI Emoji") } else { w!("Segoe UI") };
+            let format = self.write.CreateTextFormat(family, None, weight, style, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))?;
             format.SetTextAlignment(match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -422,10 +417,6 @@ impl Pen<'_> {
 
     pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
         self.tools.measure(Face::Plain, text, size, weight)
-    }
-
-    pub fn measure_in(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
-        self.tools.measure(face, text, size, weight)
     }
 
     pub fn dot(&self, (x, y): (f32, f32), radius: f32, value: u32) {

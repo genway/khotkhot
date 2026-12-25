@@ -1,7 +1,7 @@
 //! Draws into a picture in memory, for Linux and the Mac.
 
 use super::{Align, Face, Fill, Rect, Step, Stop, parse_path, rect};
-use cosmic_text::{Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping, Stretch, SwashCache, SwashContent, Weight, Wrap};
+use cosmic_text::{Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
 use port::Win32::Foundation::{HWND, RECT};
 use port::core::Result;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -56,11 +56,8 @@ impl Letters {
         if most.is_finite() {
             buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
         }
-        let look = match face {
-            Face::Plain | Face::Picture => Attrs::new().family(Family::SansSerif),
-            Face::Narrow => Attrs::new().family(Family::SansSerif).stretch(Stretch::Condensed),
-            Face::Machine => Attrs::new().family(Family::Monospace),
-        };
+        // Systems find pictures among their usual letters.
+        let look = Attrs::new().family(Family::SansSerif);
         let look = look.weight(Weight(weight as u16));
         buffer.set_text(text, &look, Shaping::Advanced, Some(cosmic_text::Align::Left));
         buffer.shape_until_scroll(&mut self.fonts, false);
@@ -433,10 +430,6 @@ impl Pen<'_> {
 
     pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
         self.tools.measure(Face::Plain, text, size, weight)
-    }
-
-    pub fn measure_in(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
-        self.tools.measure(face, text, size, weight)
     }
 
     pub fn dot(&self, (x, y): (f32, f32), radius: f32, value: u32) {

@@ -3,7 +3,7 @@
 use crate::corners;
 use crate::dials::Dials;
 use crate::keys::MAC;
-use crate::ui::{LOOKS, THEMES, Theme};
+use crate::ui::{KEYBOARDS, LOOKS, THEMES, Theme};
 
 #[cfg_attr(windows, path = "settings/windows.rs")]
 #[cfg_attr(unix, path = "settings/unix.rs")]
@@ -75,6 +75,8 @@ pub struct Settings {
     pub theme: u32,
     /// One of the looks of the page of keys.
     pub look: u32,
+    /// One of `KEYBOARDS`.
+    pub keyboard: u32,
     /// The size of the window, in percent.
     pub size: u32,
     /// What is behind the window's colors: 0 is nothing, then Mica, Mica Alt and Acrylic.
@@ -115,7 +117,8 @@ impl Settings {
             volume: read_number(HOME, "Volume").unwrap_or(55).min(200),
             paused: read_number(HOME, "Paused").unwrap_or(0) != 0,
             theme: read_number(HOME, "Theme").unwrap_or(0).min(THEMES.len() as u32),
-            look: read_number(HOME, "Look").unwrap_or(4).min(LOOKS.len() as u32 - 1),
+            keyboard: read_number(HOME, "Keyboard").unwrap_or(3).min(KEYBOARDS.len() as u32 - 1),
+            look: read_number(HOME, "Look").unwrap_or(2).min(LOOKS.len() as u32 - 1),
             size: read_number(HOME, "Size").unwrap_or(120).clamp(SMALLEST, 300),
             backdrop: read_number(HOME, "Backdrop").unwrap_or(0).min(3),
             tint: read_number(HOME, "Tint").unwrap_or(70).clamp(LEAST_TINT, 100),
@@ -146,6 +149,7 @@ impl Settings {
         write_number(HOME, "Paused", self.paused as u32);
         write_number(HOME, "Theme", self.theme);
         write_number(HOME, "Look", self.look);
+        write_number(HOME, "Keyboard", self.keyboard);
         write_number(HOME, "Size", self.size);
         write_number(HOME, "Backdrop", self.backdrop);
         write_number(HOME, "Tint", self.tint);

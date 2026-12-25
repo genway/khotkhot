@@ -719,7 +719,7 @@ impl App {
                     self.set_slider(id, value_at(area, least as f32, most as f32, x));
                 }
             }
-            Id::Volume => self.set_volume(self.volume_at(x, y)),
+            Id::Volume | Id::Knob => self.set_volume(self.volume_at(id, x, y)),
             _ => self.set_slider(id, slider_at(id, x)),
         }
     }

@@ -146,9 +146,7 @@ pub struct App {
 
     theme: &'static ui::Theme,
     /// The look of the small copy that is being drawn in the settings.
-    shown: Cell<Option<usize>>,
-    /// Where on the keyboard the last key went down, from 0 to 1.
-    beat: f32,
+    shown: Cell<Option<(usize, usize)>>,
     /// The user is dragging an edge of the window.
     #[cfg(windows)]
     sizing: bool,
@@ -233,7 +231,6 @@ impl App {
             last_app: None,
             theme: settings.colors(),
             shown: Cell::new(None),
-            beat: 0.5,
             #[cfg(windows)]
             sizing: false,
             glass: false,
@@ -388,13 +385,10 @@ impl App {
     /// Moves a key on the drawn keyboard.
     fn show(&mut self, scan: u16, down: bool) {
         let changed = if down { self.pressed.insert(scan) } else { self.pressed.remove(&scan) };
-        let look = self.look();
-        if let Some(area) = ui::key_area(look, scan).filter(|_| changed && self.view == View::Keys) {
-            if down {
-                self.beat = (area.x + area.w / 2.0) / ui::WIDTH;
-            }
-            self.redraw(ui::key_change(look, area));
-            self.beating().iter().for_each(|area| self.redraw(*area));
+        let board = self.board();
+        if let Some(area) = ui::key_area(board, scan).filter(|_| changed && self.view == View::Keys) {
+            self.redraw(ui::key_change(board, area));
+            self.beating().for_each(|area| self.redraw(area));
         }
     }
 
@@ -628,10 +622,9 @@ impl App {
     fn set_volume(&mut self, volume: u32) {
         self.settings.volume = volume;
         self.player.controls.volume.store(volume, Relaxed);
-        self.redraw(self.volume_zone());
-        if self.look() > 0 {
-            // The displays say it too.
-            self.beating().iter().for_each(|area| self.redraw(*area));
+        self.redraw(ui::VOLUME_ZONE);
+        if let Some(knob) = self.knob().filter(|_| self.view == View::Keys) {
+            self.redraw(knob);
         }
         self.announce();
         self.refresh_menu();
@@ -837,7 +830,10 @@ impl App {
             Id::Back => self.go(View::Keys),
             Id::Favorites => {
                 self.stop_preview();
-                self.kind = ui::FAVORITES;
+                match self.view {
+                    View::Sounds => self.show_kind(ui::FAVORITES),
+                    _ => self.kind = ui::FAVORITES,
+                }
                 self.go(View::Sounds);
             }
             Id::Row(i) => self.set_voice(i),
@@ -910,7 +906,7 @@ impl App {
                 let _ = PostMessageW(self.window, IMPORT, WPARAM(0), LPARAM(0));
             },
             Id::Forget(i) => self.forget(i),
-            Id::Volume | Id::Tint | Id::Corners | Id::Scroll | Id::Open | Id::Quit => {}
+            Id::Volume | Id::Knob | Id::Tint | Id::Corners | Id::Scroll | Id::Open | Id::Quit => {}
             Id::Dial(_) | Id::Shade(_) | Id::Square | Id::Spot => {}
             Id::Backdrop(backdrop) => {
                 self.settings.backdrop = backdrop;
@@ -919,6 +915,10 @@ impl App {
             }
             Id::Look(look) => {
                 self.settings.look = look;
+                self.settings.save();
+            }
+            Id::Keyboard(keyboard) => {
+                self.settings.keyboard = keyboard;
                 self.settings.save();
             }
             Id::Size(i) => {
@@ -1402,7 +1402,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 let shape = with(|app| {
                     let (x, y) = pointer(app, at);
                     match app.item_at(x, y) {
-                        _ if app.slider_near(x, y) == Some(Id::Volume) && app.has_knob() => IDC_HAND,
+                        _ if app.slider_near(x, y) == Some(Id::Knob) => IDC_HAND,
                         _ if app.slider_near(x, y).is_some() => IDC_SIZEWE,
                         Some(Id::Minimize | Id::Close | Id::Scroll) | None => IDC_ARROW,
                         Some(_) => IDC_HAND,
@@ -1669,7 +1669,7 @@ mod tests {
         let mut app = App::new(shell::create_window().unwrap()).unwrap();
         app.mute_ding(false);
         app.voices.retain(|voice| voice.kind != MINE);
-        app.settings.look = 0;
+        (app.settings.look, app.settings.keyboard) = (0, 0);
         // Another test may just have saved a sound of its own as the chosen one.
         app.voice = app.voice.min(app.voices.len() - 1);
         app.highlight = app.voice;
@@ -1806,7 +1806,7 @@ mod tests {
         app.scroll(500.0, 494.0, 120);
         assert_eq!(app.settings.volume, 55);
         // A touchpad sends small movements, which add up.
-        (0..5).for_each(|_| app.scroll(440.0, 494.0, -12));
+        (0..5).for_each(|_| app.scroll(474.0, 494.0, -12));
         assert_eq!(app.settings.volume, 53);
         app.scroll(100.0, 200.0, 120);
         assert_eq!(app.settings.volume, 53);
@@ -1874,11 +1874,11 @@ mod tests {
         let pages = (0..=ALL).map(|kind| (View::Sounds, kind)).chain((0..ui::TABS.len()).map(|tab| (View::Settings, tab)));
         // The page about keys on the screen has parts of its own.
         let parts = (1..5).map(|part| (View::Settings, ui::STROKES + part * 100)).chain([(View::Settings, ui::POINTER + 100)]);
-        let looks = (0..ui::LOOKS.len()).map(|look| (View::Keys, look));
+        let looks = (0..ui::LOOKS.len() * 4).map(|both| (View::Keys, both / 4 + both % 4 * 100));
         for (view, page) in looks.chain(pages).chain(parts) {
             (app.view, app.offset, app.part) = (view, 0.0, page as u32 / 100);
             if view == View::Keys {
-                app.settings.look = page as u32;
+                (app.settings.look, app.settings.keyboard) = (page as u32 % 100, page as u32 / 100);
             }
             let page = page % 100;
             if view == View::Sounds { app.kind = page } else { app.tab = page }
@@ -1902,8 +1902,8 @@ mod tests {
     fn the_knob_turns_and_looks_change() {
         let mut app = app();
         let (look, volume) = (app.settings.look, app.settings.volume);
-        app.settings.look = 1;
-        let knob = app.items().into_iter().find(|item| item.id == Id::Volume).unwrap().area;
+        app.settings.look = 2;
+        let knob = app.items().into_iter().find(|item| item.id == Id::Knob).unwrap().area;
         let (x, y) = (knob.x + knob.w / 2.0, knob.y + knob.h / 2.0);
         app.mouse_down(x, y - 40.0);
         assert_eq!(app.settings.volume, 100);
@@ -1916,7 +1916,7 @@ mod tests {
         app.scroll(x, y, -48);
         assert_eq!(app.settings.volume, 198);
         // The pictures beside the chosen sound are the sounds before and after it.
-        app.settings.look = 3;
+        app.settings.look = 1;
         let voice = app.voice;
         let next = app.items().into_iter().filter(|item| matches!(item.id, Id::Row(_))).max_by(|a, b| a.area.w.total_cmp(&b.area.w).then(a.area.x.total_cmp(&b.area.x))).unwrap();
         let (x, y) = (next.area.x + 30.0, next.area.y + 30.0);
@@ -1926,8 +1926,9 @@ mod tests {
         app.set_voice(voice);
         app.go(View::Settings);
         app.activate(Id::Tab(ui::LOOK));
-        app.activate(Id::Look(4));
-        assert_eq!((app.settings.look, app.look()), (4, 4));
+        app.activate(Id::Look(2));
+        app.activate(Id::Keyboard(3));
+        assert_eq!((app.settings.look, app.board()), (2, 7));
         app.settings.look = look;
         app.set_volume(volume);
         app.settings.save();

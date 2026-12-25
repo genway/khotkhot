@@ -52,14 +52,10 @@ pub enum Align {
     Right,
 }
 
-/// The kind of letters. A computer without the last two shows its usual ones.
+/// The kind of letters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face {
     Plain,
-    /// Tall and narrow, for a large name.
-    Narrow,
-    /// All letters are equally wide, as on the display of a machine.
-    Machine,
     /// Small pictures in color, which every system has among its letters.
     Picture,
 }

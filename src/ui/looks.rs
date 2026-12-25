@@ -1,14 +1,13 @@
-//! The looks of the page of keys. Each has the same controls and keys, in places and shapes of its own.
+//! The looks of the page of keys, and its keyboards. The title and the controls below are the same in all of them.
 
 use super::*;
 use crate::draw::{Face, has_new_pictures};
 
-pub const LOOKS: [&str; 6] = ["Classic", "Console", "Stage", "Switches", "Studio", "Booth"];
-const CONSOLE: usize = 1;
-const STAGE: usize = 2;
-const SWITCHES: usize = 3;
-const STUDIO: usize = 4;
-const BOOTH: usize = 5;
+pub const LOOKS: [&str; 3] = ["Classic", "Switches", "Studio"];
+const STUDIO: usize = 2;
+
+pub const KEYBOARDS: [&str; 4] = ["Classic", "Console", "Booth", "Stage"];
+const BOOTH: usize = 2;
 
 /// The sizes of the window that have a button, in percent.
 pub const SIZES: [(&str, u32); 4] = [("Small", 100), ("Medium", 120), ("Large", 140), ("Largest", 165)];
@@ -36,121 +35,20 @@ pub struct Board {
     pub caps: Caps,
 }
 
-/// Where the controls are.
-#[derive(Clone, Copy)]
-pub struct Place {
-    pub page: Rect,
-    pub power: Rect,
-    pub logo: Rect,
-    pub previous: Rect,
-    pub next: Rect,
-    pub voice: Rect,
-    pub star: Rect,
-    pub play: Rect,
-    pub volume: Rect,
-    /// The words beside the volume.
-    percent: Rect,
-    pub stereo: Rect,
-    /// Goes straight to the favorites. The first look has them one click further.
-    pub favorites: Option<Rect>,
-}
-
-const BOARDS: [Board; LOOKS.len()] = [
+/// The keyboards without anything above them, and then below the pictures. All are as wide as the title and the controls.
+const BOARDS: [Board; 2 * KEYBOARDS.len()] = [
     Board { x: 51.0, y: 111.0, w: 680.0, step: 42.0, tall: 40.0, gap: 2.0, lean: 1.6, caps: Caps::Carved },
-    Board { x: 24.0, y: 228.0, w: 734.0, step: 50.0, tall: 48.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
-    Board { x: 24.0, y: 204.0, w: 735.0, step: 55.0, tall: 52.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
-    Board { x: 34.0, y: 234.0, w: 714.0, step: 42.0, tall: 40.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
-    Board { x: 24.0, y: 212.0, w: 735.0, step: 54.0, tall: 51.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
-    Board { x: 24.0, y: 232.0, w: 734.0, step: 49.0, tall: 47.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 40.0, y: 94.0, w: 702.0, step: 52.0, tall: 50.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 40.0, y: 94.0, w: 702.0, step: 52.0, tall: 50.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 30.0, y: 86.0, w: 723.0, step: 55.0, tall: 52.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
+    Board { x: 51.0, y: 216.0, w: 680.0, step: 34.0, tall: 32.0, gap: 2.0, lean: 1.6, caps: Caps::Carved },
+    Board { x: 40.0, y: 212.0, w: 702.0, step: 40.0, tall: 38.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 40.0, y: 212.0, w: 702.0, step: 40.0, tall: 38.0, gap: 2.0, lean: 0.0, caps: Caps::Raised },
+    Board { x: 30.0, y: 203.0, w: 723.0, step: 43.0, tall: 40.0, gap: 3.0, lean: 0.0, caps: Caps::Flat },
 ];
 
-const CLASSIC_PLACE: Place = Place {
-    page: rect(626.0, 17.0, 38.0, 38.0),
-    power: rect(674.0, 18.0, 76.0, 36.0),
-    logo: LOGO,
-    previous: rect(40.0, 481.0, 42.0, 42.0),
-    next: rect(86.0, 481.0, 42.0, 42.0),
-    voice: VOICE,
-    star: rect(VOICE.x + VOICE.w - 58.0, VOICE.y + 6.0, 28.0, 28.0),
-    play: rect(370.0, 481.0, 42.0, 42.0),
-    volume: VOLUME,
-    percent: rect(634.0, 481.0, 42.0, 42.0),
-    stereo: rect(680.0, 490.0, 60.0, 24.0),
-    favorites: None,
-};
-
-/// The other looks have everything about the app in one tall title bar.
-const HEAD: Place = Place { page: rect(578.0, -26.0, 40.0, 40.0), power: rect(628.0, -19.0, 48.0, 26.0), logo: rect(18.0, -29.0, 170.0, 48.0), ..CLASSIC_PLACE };
-
-const PLACES: [Place; LOOKS.len()] = [
-    CLASSIC_PLACE,
-    Place {
-        previous: rect(20.0, 160.0, 48.0, 44.0),
-        play: rect(76.0, 160.0, 58.0, 44.0),
-        next: rect(142.0, 160.0, 48.0, 44.0),
-        star: rect(198.0, 160.0, 48.0, 44.0),
-        stereo: rect(254.0, 160.0, 100.0, 44.0),
-        favorites: Some(rect(362.0, 160.0, 48.0, 44.0)),
-        voice: rect(418.0, 160.0, 142.0, 44.0),
-        volume: rect(598.0, 28.0, 146.0, 146.0),
-        percent: rect(598.0, 180.0, 146.0, 20.0),
-        ..HEAD
-    },
-    Place {
-        star: rect(18.0, 24.0, 40.0, 40.0),
-        voice: rect(24.0, 60.0, 566.0, 80.0),
-        previous: rect(604.0, 78.0, 44.0, 44.0),
-        play: rect(654.0, 78.0, 44.0, 44.0),
-        next: rect(704.0, 78.0, 44.0, 44.0),
-        volume: rect(58.0, 157.0, 400.0, 24.0),
-        percent: rect(466.0, 157.0, 46.0, 24.0),
-        favorites: Some(rect(524.0, 151.0, 122.0, 36.0)),
-        stereo: rect(656.0, 151.0, 100.0, 36.0),
-        ..HEAD
-    },
-    Place {
-        previous: rect(50.0, 84.0, 44.0, 44.0),
-        next: rect(686.0, 84.0, 44.0, 44.0),
-        voice: rect(212.0, 180.0, 356.0, 42.0),
-        star: rect(166.0, 180.0, 42.0, 42.0),
-        play: rect(570.0, 180.0, 42.0, 42.0),
-        volume: rect(66.0, 507.0, 320.0, 24.0),
-        percent: rect(394.0, 507.0, 46.0, 24.0),
-        favorites: Some(rect(514.0, 501.0, 122.0, 36.0)),
-        stereo: rect(646.0, 501.0, 100.0, 36.0),
-        ..HEAD
-    },
-    Place {
-        voice: rect(232.0, 58.0, 350.0, 54.0),
-        previous: rect(226.0, 130.0, 44.0, 44.0),
-        play: rect(274.0, 130.0, 44.0, 44.0),
-        next: rect(322.0, 130.0, 44.0, 44.0),
-        star: rect(370.0, 130.0, 44.0, 44.0),
-        favorites: Some(rect(418.0, 130.0, 44.0, 44.0)),
-        stereo: rect(476.0, 134.0, 100.0, 36.0),
-        volume: rect(606.0, 28.0, 146.0, 146.0),
-        percent: rect(606.0, 178.0, 146.0, 20.0),
-        ..HEAD
-    },
-    Place {
-        previous: rect(20.0, 167.0, 44.0, 44.0),
-        play: rect(72.0, 167.0, 44.0, 44.0),
-        next: rect(124.0, 167.0, 44.0, 44.0),
-        star: rect(176.0, 167.0, 44.0, 44.0),
-        volume: rect(264.0, 177.0, 158.0, 24.0),
-        percent: rect(428.0, 177.0, 42.0, 24.0),
-        stereo: rect(474.0, 167.0, 100.0, 44.0),
-        favorites: Some(rect(582.0, 167.0, 44.0, 44.0)),
-        voice: rect(634.0, 167.0, 126.0, 44.0),
-        ..HEAD
-    },
-];
-
-/// The dark display of the console and the booth.
-const DISPLAYS: [Rect; 2] = [rect(20.0, 30.0, 540.0, 118.0), rect(20.0, 30.0, 740.0, 126.0)];
-const GLASS: u32 = 0x211a17ff;
-const GLOW: u32 = 0xff8a4fff;
-const DIM: u32 = 0xd98a63ff;
+/// The knob for the volume, beside the pictures.
+const KNOB: Rect = rect(638.0, 77.0, 118.0, 118.0);
 
 /// A picture of a sound: its width, how far it is from the middle one, and its strength.
 type Slot = (f32, f32, f32);
@@ -158,10 +56,9 @@ type Slot = (f32, f32, f32);
 /// The pictures beside each other, from the middle to the side: the middle one's place and bottom edge, then the slots. The last is out of sight.
 fn slots(look: usize) -> Option<((f32, f32), &'static [Slot])> {
     match look {
-        SWITCHES => Some(((390.0, 178.0), &[(144.0, 0.0, 1.0), (92.0, 150.0, 0.85), (62.0, 246.0, 0.55), (34.0, 300.0, 0.0)])),
-        STUDIO => Some(((116.0, 184.0), &[(136.0, 0.0, 1.0), (44.0, 80.0, 0.5), (24.0, 96.0, 0.0)])),
-        BOOTH => Some(((92.0, 146.0), &[(102.0, 0.0, 1.0), (70.0, 40.0, 0.0)])),
-        _ => None,
+        0 => None,
+        STUDIO => Some(((330.0, 180.0), &[(100.0, 0.0, 1.0), (72.0, 132.0, 0.85), (52.0, 246.0, 0.6), (28.0, 300.0, 0.0)])),
+        _ => Some(((390.0, 180.0), &[(100.0, 0.0, 1.0), (76.0, 150.0, 0.85), (56.0, 280.0, 0.6), (30.0, 340.0, 0.0)])),
     }
 }
 
@@ -183,7 +80,8 @@ pub(super) struct BoardKey {
     pub area: Rect,
 }
 
-pub(super) fn board_keys(look: usize) -> &'static [BoardKey] {
+/// The keys of one of `BOARDS`.
+pub(super) fn board_keys(board: usize) -> &'static [BoardKey] {
     static KEYS: OnceLock<Vec<Vec<BoardKey>>> = OnceLock::new();
     // The keys fill every row, without gaps.
     const ROWS: [&str; 6] = [
@@ -214,16 +112,16 @@ pub(super) fn board_keys(look: usize) -> &'static [BoardKey] {
         }
         list
     };
-    &KEYS.get_or_init(|| BOARDS.iter().map(lay).collect())[look]
+    &KEYS.get_or_init(|| BOARDS.iter().map(lay).collect())[board]
 }
 
-pub fn key_area(look: usize, scan: u16) -> Option<Rect> {
-    board_keys(look).iter().find(|key| key.scan == scan).map(|key| key.area)
+pub fn key_area(board: usize, scan: u16) -> Option<Rect> {
+    board_keys(board).iter().find(|key| key.scan == scan).map(|key| key.area)
 }
 
 /// What to redraw for a key. It leaves out most of the margin that `redraw` adds, and so the keys around it. Light falls on those.
-pub fn key_change(look: usize, area: Rect) -> Rect {
-    if BOARDS[look].caps == Caps::Flat { area } else { area.inset(6.0, 6.0, 6.0, 6.0) }
+pub fn key_change(board: usize, area: Rect) -> Rect {
+    if BOARDS[board].caps == Caps::Flat { area } else { area.inset(6.0, 6.0, 6.0, 6.0) }
 }
 
 /// The colors that names of switches tell, and some that fit.
@@ -433,11 +331,6 @@ fn draw_picture(pen: &Pen, area: Rect, kind: usize, color: u32, down: f32, dark:
     });
 }
 
-/// The largest size, up to `most`, at which a name fits.
-fn fitting(pen: &Pen, face: Face, text: &str, most: f32, width: f32) -> f32 {
-    most * (width / pen.measure_in(face, text, most, 700).max(1.0)).clamp(0.4, 1.0)
-}
-
 /// Where each step of the volume is around the knob.
 fn around(area: Rect, share: f32, radius: f32) -> (f32, f32) {
     let angle = (share * 270.0 - 135.0).to_radians();
@@ -446,44 +339,26 @@ fn around(area: Rect, share: f32, radius: f32) -> (f32, f32) {
 
 impl App {
     /// The look that is drawn now, which can be a small one in the settings.
-    pub fn look(&self) -> usize {
-        self.shown.get().unwrap_or(self.settings.look as usize)
+    fn look(&self) -> usize {
+        self.shown.get().map_or(self.settings.look as usize, |(look, _)| look)
     }
 
-    /// Only the page of keys has looks.
-    pub(super) fn place(&self, view: View) -> Place {
-        let mut place = PLACES[if view == View::Keys { self.look() } else { 0 }];
-        if view == View::Keys && self.look() == SWITCHES {
-            // The star and the sample stay near the name, whose width is a guess here.
-            let half = (self.voices[self.voice].name.chars().count() as f32 * 6.8 + 26.0).clamp(80.0, 210.0);
-            place.voice = rect(390.0 - half, place.voice.y, half * 2.0, place.voice.h);
-            place.star.x = 390.0 - half - 48.0;
-            place.play.x = 390.0 + half + 4.0;
-        }
-        place
+    /// The one of `BOARDS` that is drawn now.
+    pub fn board(&self) -> usize {
+        let keyboard = self.shown.get().map_or(self.settings.keyboard as usize, |(_, keyboard)| keyboard);
+        keyboard + if self.look() > 0 { KEYBOARDS.len() } else { 0 }
     }
 
-    pub fn has_knob(&self) -> bool {
-        self.view != View::Settings && self.place(self.view).volume.h > 100.0
-    }
-
-    /// The volume and its words. The mouse wheel works all around them.
-    pub fn volume_zone(&self) -> Rect {
-        let place = self.place(self.view);
-        if place.logo == LOGO {
-            return VOLUME_ZONE;
-        }
-        let (a, b) = (place.volume, place.percent);
-        rect(a.x - 8.0, a.y - 4.0, (b.x + b.w).max(a.x + a.w) - a.x + 8.0, b.y + b.h - a.y + 8.0)
+    pub fn knob(&self) -> Option<Rect> {
+        (self.look() == STUDIO).then_some(KNOB)
     }
 
     /// The volume under a mouse position.
-    pub fn volume_at(&self, x: f32, y: f32) -> u32 {
-        let area = self.place(self.view).volume;
-        if !self.has_knob() {
-            return value_at(area, 0.0, 200.0, x);
+    pub fn volume_at(&self, id: Id, x: f32, y: f32) -> u32 {
+        if id != Id::Knob {
+            return value_at(VOLUME, 0.0, 200.0, x);
         }
-        let (dx, dy) = (x - area.x - area.w / 2.0, area.y + area.h / 2.0 - y);
+        let (dx, dy) = (x - KNOB.x - KNOB.w / 2.0, KNOB.y + KNOB.h / 2.0 - y);
         let angle = dx.atan2(dy).to_degrees();
         if dx.hypot(dy) < 8.0 {
             return self.settings.volume;
@@ -496,13 +371,14 @@ impl App {
     }
 
     /// What moves with every key, beside the key itself.
-    pub fn beating(&self) -> Option<Rect> {
-        match self.look() {
-            0 => Some(LAMP),
-            CONSOLE => Some(DISPLAYS[0].inset(12.0, 60.0, 12.0, 8.0)),
-            BOOTH => Some(DISPLAYS[1].inset(8.0, 8.0, 8.0, 8.0)),
-            look => slots(look).map(|(middle, list)| picture_area(middle, list[0])),
-        }
+    pub fn beating(&self) -> impl Iterator<Item = Rect> {
+        let lamp = (BOARDS[self.board()].caps == Caps::Carved).then(|| self.lamp());
+        lamp.into_iter().chain(slots(self.look()).map(|(middle, list)| picture_area(middle, list[0])))
+    }
+
+    /// The light on the edge of the tilted board.
+    fn lamp(&self) -> Rect {
+        rect(381.0, if self.look() > 0 { 439.0 } else { 384.0 }, 18.0, 10.0)
     }
 
     /// The sounds beside the chosen one, which can be clicked.
@@ -525,11 +401,10 @@ impl App {
     }
 
     fn draw_pictures(&self, pen: &Pen, theme: &Theme, area: Rect) {
-        let look = self.look();
-        let Some((middle, list)) = slots(look) else { return };
+        let Some((middle, list)) = slots(self.look()) else { return };
         let first = picture_area(middle, list[0]);
         let reach = list.last().map_or(0.0, |slot| slot.1);
-        let whole = rect(middle.0 - reach - 20.0, first.y - 4.0, reach * 2.0 + 40.0, first.h + 8.0);
+        let whole = rect(middle.0 - reach - 20.0, first.y - 4.0, reach * 2.0 + 40.0, first.h + 24.0);
         if !whole.touches(&area) {
             return;
         }
@@ -550,7 +425,14 @@ impl App {
             let (voice, id) = (&self.voices[i], Id::Row(i));
             let hover = if by == 0 { 0.0 } else { self.ease(Part::Hover, id, self.is_over(id), 120, whole) };
             let lit = here.2 + 0.15 * hover;
-            pen.faded(lit.min(1.0), || draw_sound(pen, picture_area(middle, here), &voice.name, voice.kind, if by == 0 { down } else { 0.0 }, theme.dark || look == BOOTH));
+            let area = picture_area(middle, here);
+            pen.faded(lit.min(1.0), || draw_sound(pen, area, &voice.name, voice.kind, if by == 0 { down } else { 0.0 }, theme.dark));
+            // The names say where a click leads, so they stay clear until a picture leaves.
+            pen.faded((here.2 * 1.8).min(1.0), || {
+                let (weight, ink) = if by == 0 { (600, theme.ink) } else { (400, mix(theme.secondary, theme.ink, (hover * 256.0) as u32)) };
+                let wide = if by == 0 { 150.0 } else { 110.0 };
+                pen.text(&voice.name, rect(area.x + area.w / 2.0 - wide / 2.0, middle.1 + 1.0, wide, 17.0), 11.5, weight, Align::Center, ink);
+            });
         }
     }
 
@@ -558,73 +440,42 @@ impl App {
         self.shown.get().is_none() && self.hover == Some(id)
     }
 
-    /// A quiet line of dots that swells where the key is on the keyboard, and settles again.
-    fn draw_beat(&self, pen: &Pen, area: Rect, count: usize) {
-        let held = !self.pressed.is_empty();
-        let lit = self.ease(Part::Lamp, Id::Play, held, if held { 70 } else { 520 }, area.inset(-2.0, -2.0, -2.0, -2.0));
-        let step = area.w / count as f32;
-        for i in 0..count {
-            let far = (i as f32 + 0.5) / count as f32 - self.beat;
-            let swell = (-far * far * 90.0).exp() * (0.72 + 0.28 * (far * 60.0).cos()) * lit;
-            let height = 3.0 + (area.h - 6.0) * swell;
-            let bar = rect(area.x + step * i as f32 + step / 2.0 - 1.5, area.y + (area.h - height) / 2.0, 3.0, height);
-            pen.fill(bar, 1.5, Fill::Color(mix(0x7a5340ff, GLOW, (swell * 400.0).min(256.0) as u32)));
-        }
-    }
-
-    fn draw_display(&self, pen: &Pen, theme: &Theme, look: usize) {
-        let area = DISPLAYS[(look == BOOTH) as usize];
-        let voice = &self.voices[self.voice];
-        let on = !self.settings.paused;
-        pen.fill(area.inset(0.0, 1.0, 0.0, -1.0), 9.0, Fill::Color(theme.glint));
-        pen.fill(area, 9.0, Fill::Color(GLASS));
-        pen.outline(area, 9.0, 0x0a0706ff, 1.0);
-        let text = area.inset(if look == BOOTH { 150.0 } else { 18.0 }, 14.0, 18.0, 14.0);
-        let name = fitting(pen, Face::Machine, &voice.name, if look == BOOTH { 32.0 } else { 27.0 }, text.w - 96.0);
-        let line = |text: &str, area, size, weight, align, ink| pen.text_in(Face::Machine, text, area, size, weight, align, ink);
-        line(&voice.name, rect(text.x, text.y, text.w - 90.0, 34.0), name, 700, Align::Left, if on { GLOW } else { 0x9a6a52ff });
-        line(KINDS[voice.kind], rect(text.x, text.y, text.w, 34.0), 14.0, 400, Align::Right, DIM);
-        let words = if on { format!("{}%", self.settings.volume) } else { "off".into() };
-        line(&words, rect(text.x, text.y + text.h - 20.0, text.w, 20.0), 14.0, 400, Align::Right, DIM);
-        self.draw_beat(pen, rect(text.x, text.y + 42.0, text.w - 70.0, text.h - 44.0), if look == BOOTH { 72 } else { 58 });
-    }
-
-    /// The page of keys in every look but the first.
+    /// The page between the title and the controls.
     pub(super) fn draw_front(&self, pen: &Pen, theme: &Theme, items: &[Item], area: Rect) {
-        let (look, place) = (self.look(), self.place(View::Keys));
-        let voice = &self.voices[self.voice];
-        let board = &BOARDS[look];
-        if matches!(look, CONSOLE | BOOTH) && DISPLAYS[(look == BOOTH) as usize].touches(&area) {
-            self.draw_display(pen, theme, look);
-        }
         self.draw_pictures(pen, theme, area);
+        if let Some(knob) = self.knob().filter(|knob| knob.touches(&area)) {
+            let hover = self.ease(Part::Hover, Id::Knob, self.is_over(Id::Knob), 120, knob);
+            pen.zoomed(knob.x, knob.y, knob.w / 146.0, || self.draw_knob(pen, theme, rect(0.0, 0.0, 146.0, 146.0), hover));
+        }
+        self.draw_keyboard(pen, theme, items, area);
+
+        let news = self.news().or_else(|| self.hush().map(str::to_owned));
+        if self.look() == 0 {
+            let hint = news.unwrap_or_else(|| "Type anywhere to hear it, or tap a key.".into());
+            pen.text(&hint, rect(30.0, 430.0, 720.0, 20.0), 13.0, 400, Align::Center, theme.secondary);
+        } else if let Some(text) = news {
+            // Only what the user has to know comes in front of the keys.
+            draw_note(pen, theme, 412.0, &text);
+        }
+    }
+
+    fn draw_keyboard(&self, pen: &Pen, theme: &Theme, items: &[Item], area: Rect) {
+        let which = self.board();
+        let board = &BOARDS[which];
+        let keys = items.iter().filter(|item| matches!(item.id, Id::Key(_)) && near(item.id, item.area, area));
+        if board.caps == Caps::Carved {
+            self.draw_case(pen, theme, area);
+            return keys.for_each(|item| self.draw_item(pen, theme, item));
+        }
         if board.caps == Caps::Raised {
             let case = rect(board.x - 10.0, board.y - 10.0, board.w - board.gap + 20.0, board.step * 6.0 - board.gap + 20.0);
             pen.fill(case.inset(0.0, 1.0, 0.0, -1.0), 13.0, Fill::Color(theme.glint));
-            pen.fill(case, 13.0, if look == SWITCHES { Fill::Down(theme.case, 0.0) } else { Fill::Color(theme.key_well) });
+            pen.fill(case, 13.0, if which % KEYBOARDS.len() == BOOTH { Fill::Down(theme.case, 0.0) } else { Fill::Color(theme.key_well) });
         }
-        let small = |text: &str, area, align, ink| pen.text(text, area, 13.0, 400, align, ink);
-        match look {
-            STAGE => small(KINDS[voice.kind], rect(60.0, 24.0, 300.0, 40.0), Align::Left, theme.secondary),
-            STUDIO => small(KINDS[voice.kind], rect(234.0, 38.0, 300.0, 22.0), Align::Left, theme.secondary),
-            _ => {}
-        }
-        if self.volume_zone().touches(&area) {
-            let knob = place.volume.h > 100.0;
-            let words = if knob { format!("Volume {}%", self.settings.volume) } else { format!("{}%", self.settings.volume) };
-            small(&words, place.percent, if knob { Align::Center } else { Align::Left }, theme.secondary);
-            if !knob {
-                pen.line(TABS[0].1, (place.volume.x - 28.0, place.volume.y + 2.0), 1.0, theme.secondary, 1.5);
-            }
-        }
-        self.draw_title(pen, theme, View::Keys);
-
-        let shown = || items.iter().filter(|item| near(item.id, item.area, area));
-        shown().filter(|item| !matches!(item.id, Id::Key(_) | Id::Row(_) | Id::Minimize | Id::Close)).for_each(|item| self.draw_control(pen, theme, look, item));
         let mut lit = Vec::new();
-        for item in shown() {
+        for item in keys {
             let Id::Key(scan) = item.id else { continue };
-            let change = key_change(look, item.area);
+            let change = key_change(which, item.area);
             let down = self.pressed.contains(&scan);
             let travel = self.ease(Part::Travel, item.id, down, if down { 45 } else { 130 }, change);
             let hover = self.ease(Part::Hover, item.id, self.is_over(item.id), 120, change);
@@ -636,147 +487,41 @@ impl App {
             }
         }
         lit.into_iter().for_each(|(item, travel, hover)| draw_cap(pen, theme, board.caps, item, travel, hover));
-        // Only what the user has to know comes in front of the keys.
-        if let Some(text) = self.news().or_else(|| self.hush().map(str::to_owned)) {
-            draw_note(pen, theme, 496.0, &text);
-        }
     }
 
-    fn draw_control(&self, pen: &Pen, theme: &Theme, look: usize, item: &Item) {
-        let area = item.area;
-        let down = self.active == Some(item.id) && self.is_over(item.id);
-        let hover = self.ease(Part::Hover, item.id, self.is_over(item.id), 120, area);
-        let ink = mix(theme.secondary, theme.ink, 128 + (hover * 128.0) as u32);
-        // Machines have raised buttons, and the other looks bare signs.
-        let raised = matches!(look, CONSOLE | BOOTH);
-        let middle = |face: Rect| (face.x + face.w / 2.0, face.y + face.h / 2.0);
-        let bare = |face: Rect, still: u32| {
-            let radius = face.w.min(face.h) / 2.0;
-            pen.fill(face, radius, Fill::Color(mix(theme.paper, theme.ink, still + (hover * 24.0) as u32) & if still == 0 { 0xffffff00 | (hover * 255.0) as u32 } else { u32::MAX }));
-            face
-        };
-        match item.id {
-            Id::Power => {
-                let Kind::Switch(on) = item.kind else { return };
-                draw_switch(pen, theme, area, self.ease(Part::Travel, item.id, on, 170, area), false);
+    /// The tilted board that the tall caps stand on.
+    fn draw_case(&self, pen: &Pen, theme: &Theme, area: Rect) {
+        const CASE: [&str; 2] = [
+            "M35,0 L685,0 Q708,0 709.5,24 L719,268 Q720,294 696,294 L24,294 Q0,294 1,268 L10.5,24 Q12,0 35,0 Z",
+            "M35,0 L685,0 Q708,0 709.5,24 L719,216 Q720,242 696,242 L24,242 Q0,242 1,216 L10.5,24 Q12,0 35,0 Z",
+        ];
+        const WELL: [&str; 2] = [
+            "M37,12 L683,12 Q697,12 697.5,26 L704.5,262 Q705,276 691,276 L29,276 Q15,276 15.5,262 L22.5,26 Q23,12 37,12 Z",
+            "M37,12 L683,12 Q697,12 697.5,26 L704.5,210 Q705,224 691,224 L29,224 Q15,224 15.5,210 L22.5,26 Q23,12 37,12 Z",
+        ];
+        let low = (self.look() > 0) as usize;
+        let (x, y, size) = (30.0, [93.0, 200.0][low], (720.0, [294.0, 242.0][low]));
+        let (case, well) = (CASE[low], WELL[low]);
+        // The soft shadow is outside the keys, so a moving key skips it.
+        if area.h > 70.0 {
+            for step in 1..=12 {
+                pen.line(case, (x, y + 20.0), 1.0, 0x00000006, step as f32 * 3.0);
             }
-            Id::Page => {
-                let (x, y) = middle(bare(area, 0));
-                pen.line("M2,6H9M15,6H18M12,3V9M2,14H5M11,14H18M8,11V17", (x - 9.0, y - 9.0), 0.9, ink, 1.6);
-            }
-            Id::Previous | Id::Next => {
-                let face = if raised { draw_button(pen, theme, area, hover, down) } else { bare(area, 0) };
-                let (x, y) = middle(face);
-                let icon = if item.id == Id::Previous { "M12.5,4.5 L7,10 12.5,15.5" } else { "M7.5,4.5 L13,10 7.5,15.5" };
-                pen.line(icon, (x - 10.0, y - 10.0), 1.0, ink, 1.9);
-            }
-            Id::Play => {
-                let playing = self.is_heard(self.voice);
-                let (back, ink) = if raised { (0, ON_ORANGE) } else { (theme.ink, theme.paper) };
-                let face = if raised {
-                    draw_orange(pen, area, hover, down || playing)
-                } else {
-                    let (x, y) = middle(area);
-                    pen.dot((x, y), 22.0 + hover - down as u32 as f32 * 2.0, back);
-                    area
-                };
-                let (mut x, y) = middle(face);
-                if face.w > 80.0 {
-                    let word = if playing { "Stop" } else { "Listen" };
-                    pen.text(word, face.inset(44.0, 0.0, 4.0, 1.0), 13.5, 600, Align::Left, ink);
-                    x = face.x + 28.0;
-                }
-                if playing {
-                    pen.fill(rect(x - 5.0, y - 5.0, 10.0, 10.0), 1.0, Fill::Color(ink));
-                } else {
-                    pen.path("M0,0 L11,6.5 0,13 Z", (x - 4.0, y - 6.5), (11.0, 13.0), Fill::Color(ink));
-                }
-            }
-            Id::Favorites => {
-                let count = self.settings.favorites.len();
-                let face = if raised { draw_button(pen, theme, area, hover, down) } else { bare(area, if area.w > 60.0 { 14 } else { 0 }) };
-                let words = area.w > 60.0;
-                let (x, y) = if words { (face.x + 25.0, face.y + face.h / 2.0) } else { middle(face) };
-                // A list with a star.
-                pen.line("M9.5,4.5 H18 M12,10 H18 M9.5,15.5 H18", (x - 10.0, y - 10.0), 1.0, ink, 1.7);
-                pen.zoomed(x - 11.5, y - 6.0, 0.72, || pen.path(STAR, (0.0, 0.0), (16.0, 16.0), Fill::Color(BRIGHT)));
-                if words {
-                    pen.text("Favorites", face.inset(42.0, 0.0, 4.0, 1.0), 13.5, 600, Align::Left, theme.ink);
-                } else if count > 0 {
-                    // How many there are.
-                    let spot = (face.x + face.w - 7.0, face.y + 7.0);
-                    pen.dot(spot, 8.0, BRIGHT);
-                    pen.text(&count.min(99).to_string(), rect(spot.0 - 10.0, spot.1 - 8.0, 20.0, 15.0), 10.0, 700, Align::Center, ON_ORANGE);
-                }
-            }
-            Id::Star(_) => {
-                let face = if raised { draw_button(pen, theme, area, hover, down) } else { bare(area, 0) };
-                let (x, y) = middle(face);
-                if item.kind == Kind::Switch(true) {
-                    pen.path(STAR, (x - 8.0, y - 8.0), (16.0, 16.0), Fill::Color(BRIGHT));
-                } else {
-                    pen.line(STAR, (x - 9.0, y - 9.0), 1.1, ink, 1.5);
-                }
-            }
-            Id::Flag(_) => {
-                let on = item.kind == Kind::Switch(true);
-                let face = if raised {
-                    draw_button(pen, theme, area, hover, down)
-                } else {
-                    let face = bare(area, if on { 26 } else { 0 });
-                    pen.outline(face, face.h / 2.0, mix(theme.paper, theme.ink, if on { 120 } else { 60 }), 1.5);
-                    face
-                };
-                let ink = if on { theme.ink } else { theme.secondary };
-                let (x, y) = (face.x + (face.w - 78.0) / 2.0, face.y + face.h / 2.0);
-                // Two speakers, which only play together in stereo.
-                pen.line("M5,4.5 Q1,10 5,15.5 M15,4.5 Q19,10 15,15.5", (x, y - 10.0), 1.0, if on { BRIGHT } else { ink & 0xffffff70 }, 1.8);
-                for left in [7.5, 12.5] {
-                    pen.dot((x + left, y), if on { 2.2 } else { 1.8 }, ink);
-                }
-                pen.text("Stereo", rect(x + 27.0, face.y, 60.0, face.h - 1.0), 13.5, if on { 600 } else { 400 }, Align::Left, ink);
-            }
-            Id::Voice => {
-                let name = &self.voices[self.voice].name;
-                let arrow = "M0,0 L6,6 12,0";
-                match look {
-                    STAGE => {
-                        let size = fitting(pen, Face::Narrow, name, 84.0, area.w - 40.0);
-                        pen.text_in(Face::Narrow, name, area.inset(4.0, -14.0, 0.0, -14.0), size, 700, Align::Left, theme.ink);
-                        let wide = pen.measure_in(Face::Narrow, name, size, 700);
-                        pen.line(arrow, (area.x + wide + 20.0, area.y + area.h / 2.0), 1.3, ink, 2.0);
-                    }
-                    STUDIO => {
-                        let size = fitting(pen, Face::Narrow, name, 50.0, area.w - 34.0);
-                        pen.text_in(Face::Narrow, name, area.inset(2.0, -8.0, 0.0, -8.0), size, 700, Align::Left, theme.ink);
-                        let wide = pen.measure_in(Face::Narrow, name, size, 700);
-                        pen.line(arrow, (area.x + wide + 14.0, area.y + area.h / 2.0), 1.0, ink, 1.8);
-                    }
-                    SWITCHES => {
-                        let size = fitting(pen, Face::Plain, name, 27.0, area.w - 26.0);
-                        let wide = pen.measure_in(Face::Plain, name, size, 700);
-                        pen.text(name, area.inset(0.0, 0.0, 24.0, 2.0), size, 700, Align::Center, theme.ink);
-                        pen.line(arrow, (area.x + (area.w - 24.0 + wide) / 2.0 + 10.0, area.y + area.h / 2.0 - 2.0), 1.0, ink, 1.9);
-                    }
-                    _ => {
-                        let face = draw_button(pen, theme, area, hover, down);
-                        let x = face.x + (face.w - 98.0) / 2.0;
-                        pen.line("M7,5 H17 M7,10 H17 M7,15 H17 M2.5,5 H3.5 M2.5,10 H3.5 M2.5,15 H3.5", (x, face.y + face.h / 2.0 - 9.0), 0.9, ink, 1.7);
-                        pen.text("All sounds", rect(x + 25.0, face.y, 90.0, face.h - 1.0), 13.5, 600, Align::Left, theme.ink);
-                    }
-                }
-            }
-            Id::Volume if area.h > 100.0 => self.draw_knob(pen, theme, area, hover),
-            Id::Volume => {
-                let share = self.settings.volume as f32 / 200.0;
-                let (y, x) = (area.y + 12.0, area.x + 9.0 + (area.w - 18.0) * share);
-                pen.fill(rect(area.x, y - 2.5, area.w, 5.0), 2.5, Fill::Color(mix(theme.paper, theme.ink, 60)));
-                pen.fill(rect(area.x, y - 2.5, x - area.x, 5.0), 2.5, Fill::Color(BRIGHT));
-                pen.dot((x, y), 9.5 + hover, theme.paper);
-                pen.dot((x, y), 7.5 + hover, theme.ink);
-            }
-            _ => {}
         }
+        pen.path(case, (x, y + 15.0), size, Fill::Color(theme.base));
+        pen.path(case, (x, y + 13.0), size, Fill::Color(theme.wall));
+        pen.path(case, (x, y), size, Fill::Down(theme.case, 0.4));
+        pen.line(case, (x, y), 1.0, theme.case_rim, 1.0);
+        pen.path(well, (x, y), size, Fill::Color(theme.key_well));
+        pen.line(well, (x, y), 1.0, theme.well_rim, 1.0);
+        let place = self.lamp();
+        let lamp = (place.x + 9.0, place.y + 9.0);
+        let glow = 0x18 + (self.ease(Part::Lamp, Id::Power, !self.pressed.is_empty(), 160, place) * 48.0) as u32;
+        for radius in [5.0, 7.0, 9.0] {
+            pen.dot(lamp, radius, 0xff943a00 | glow);
+        }
+        pen.dot(lamp, 3.5, 0xffad3bff);
+        pen.dot(lamp, 1.8, 0xfff8d4ff);
     }
 
     fn draw_knob(&self, pen: &Pen, theme: &Theme, area: Rect, hover: f32) {
@@ -800,19 +545,26 @@ impl App {
 
     /// A small copy of the page of keys, in one of the looks.
     pub(super) fn draw_look(&self, pen: &Pen, theme: &Theme, look: usize, face: Rect) {
-        let scale = face.w / WIDTH;
         let whole = rect(0.0, -TOP, WIDTH, HEIGHT + TOP);
-        pen.fill(face, 8.0, Fill::Color(theme.paper));
-        self.shown.set(Some(look));
-        pen.clip(face.inset(1.0, 1.0, 1.0, 1.0), || {
-            pen.zoomed(face.x, face.y + TOP * scale, scale, || {
-                self.draw_page(pen, View::Keys, whole);
-                self.draw_shared(pen, View::Keys, whole);
-                if look == 0 {
-                    self.draw_frame(pen, theme, whole);
-                }
-            });
+        self.draw_small(pen, theme, (look, self.settings.keyboard as usize), face, whole, || {
+            self.draw_page(pen, View::Keys, whole);
+            self.draw_shared(pen, View::Keys, whole);
+            self.draw_frame(pen, theme, whole);
         });
+    }
+
+    /// A small copy of one of the keyboards.
+    pub(super) fn draw_small_keyboard(&self, pen: &Pen, theme: &Theme, keyboard: usize, face: Rect) {
+        let part = rect(20.0, 78.0, 740.0, 740.0 * face.h / face.w);
+        self.draw_small(pen, theme, (0, keyboard), face, part, || self.draw_keyboard(pen, theme, &self.items_of(View::Keys), part));
+    }
+
+    /// Fills `face` with `part` of the page of keys.
+    fn draw_small(&self, pen: &Pen, theme: &Theme, shown: (usize, usize), face: Rect, part: Rect, draw: impl FnOnce()) {
+        let scale = face.w / part.w;
+        pen.fill(face, 8.0, Fill::Color(theme.paper));
+        self.shown.set(Some(shown));
+        pen.clip(face.inset(1.0, 1.0, 1.0, 1.0), || pen.zoomed(face.x - part.x * scale, face.y - part.y * scale, scale, draw));
         self.shown.set(None);
     }
 }
@@ -883,12 +635,12 @@ mod tests {
 
     #[test]
     fn keys_fit_every_board_without_overlap() {
-        for look in 0..LOOKS.len() {
-            let keys = board_keys(look);
+        for board in 0..BOARDS.len() {
+            let keys = board_keys(board);
             assert_eq!(keys.len(), 77);
             for (i, a) in keys.iter().enumerate() {
-                assert!(a.area.x > 14.0 && a.area.x + a.area.w < WIDTH - 14.0, "{} {}", LOOKS[look], a.name);
-                assert!(keys[i + 1..].iter().all(|b| !a.area.touches(&b.area)), "{} {}", LOOKS[look], a.name);
+                assert!(a.area.x > 14.0 && a.area.x + a.area.w < WIDTH - 14.0, "{board} {}", a.name);
+                assert!(keys[i + 1..].iter().all(|b| !a.area.touches(&b.area)), "{board} {}", a.name);
             }
         }
     }
