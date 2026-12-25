@@ -166,6 +166,8 @@ pub struct Canvas {
     pictures: RefCell<Vec<((u32, bool), Pixmap)>>,
     /// Surfaces for what is drawn at a share of full strength.
     spare: RefCell<Vec<Pixmap>>,
+    /// What `kept` drew: the place it is for, what it shows, and the picture.
+    kept: RefCell<HashMap<u32, (u64, Pixmap)>>,
 }
 
 impl Canvas {
@@ -185,7 +187,7 @@ impl Canvas {
 
     fn sized(window: Option<HWND>, width: u32, height: u32, scale: f32, round: f32) -> Result<Canvas> {
         let picture = Pixmap::new(width.max(1), height.max(1)).ok_or_else(|| port::core::Error("no picture".into()))?;
-        Ok(Canvas { window, picture: RefCell::new(picture), scale, round, pictures: RefCell::default(), spare: RefCell::default() })
+        Ok(Canvas { window, picture: RefCell::new(picture), scale, round, pictures: RefCell::default(), spare: RefCell::default(), kept: RefCell::default() })
     }
 
     /// The pixels, and how many of them are in a row.
@@ -381,6 +383,28 @@ impl Pen<'_> {
         if let Some((_, picture)) = pictures.iter().find(|(taken, _)| *taken == key) {
             // It has the whole surface, with the origin where it was.
             self.stamp(picture, (by.0 * zoom, by.1 * zoom), strength);
+        }
+    }
+
+    /// Draws `area` once for each `key`, and from a picture until the key changes. `place` is a number of its own.
+    pub fn kept(&self, place: u32, key: u64, area: Rect, draw: impl FnOnce(&Pen)) {
+        let (left, top, zoom) = self.origin.get();
+        // Without the small movement of a click, for which a new picture would be too slow.
+        let scale = self.canvas.scale;
+        if !self.canvas.kept.borrow().get(&place).is_some_and(|(taken, _)| *taken == key) {
+            let (width, height) = ((area.w * scale).ceil(), (area.h * scale).ceil());
+            let Some(target) = Pixmap::new(width as u32, height as u32) else { return };
+            let clip = Area { left: 0.0, top: 0.0, right: width, bottom: height };
+            let origin = Cell::new((-area.x * scale, -area.y * scale, scale));
+            // The surfaces to spare have the window's size.
+            let spare = self.canvas.spare.take();
+            let pen = Pen { canvas: self.canvas, tools: self.tools, target: RefCell::new(target), clip: Cell::new(clip), mask: RefCell::default(), origin };
+            draw(&pen);
+            self.canvas.spare.replace(spare);
+            self.canvas.kept.borrow_mut().insert(place, (key, pen.target.into_inner()));
+        }
+        if let Some((_, picture)) = self.canvas.kept.borrow().get(&place) {
+            self.stamp(picture, (left + area.x * zoom, top + area.y * zoom), 1.0);
         }
     }
 

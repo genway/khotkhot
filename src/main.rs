@@ -150,6 +150,9 @@ pub struct App {
     /// The user is dragging an edge of the window.
     #[cfg(windows)]
     sizing: bool,
+    /// The window on its way to a chosen size: where it was, where it will be, and since when.
+    #[cfg(windows)]
+    growing: Option<(RECT, RECT, Instant)>,
     /// The window is see-through, and Windows allows that.
     glass: bool,
     transparency: bool,
@@ -233,6 +236,8 @@ impl App {
             shown: Cell::new(None),
             #[cfg(windows)]
             sizing: false,
+            #[cfg(windows)]
+            growing: None,
             glass: false,
             transparency: true,
             motion: RefCell::new(Motion::new()),
@@ -1216,6 +1221,27 @@ impl App {
         let _ = unsafe { EndPaint(self.window, &paint) };
     }
 
+    /// The window's next place on the way to its new size. Everything in it is drawn at each size.
+    #[cfg(windows)]
+    fn grow(&mut self) -> Option<RECT> {
+        let (from, to, since) = self.growing?;
+        let left = 1.0 - (since.elapsed().as_secs_f32() / 0.26).min(1.0);
+        let left = left * left * left;
+        let _ = self.frames.send(());
+        let at = |from: i32, to: i32| to + ((from - to) as f32 * left).round() as i32;
+        Some(RECT { left: at(from.left, to.left), top: at(from.top, to.top), right: at(from.right, to.right), bottom: at(from.bottom, to.bottom) })
+    }
+
+    /// The last step makes everything sharp.
+    #[cfg(windows)]
+    fn grown(&mut self, area: RECT) {
+        if self.growing.is_some_and(|(_, to, _)| to == area) {
+            self.growing = None;
+            self.surface.iter().for_each(|(_, canvas)| canvas.renew());
+            self.refresh();
+        }
+    }
+
     /// The window size for the current screen.
     fn size(&mut self) -> (i32, i32) {
         unsafe {
@@ -1379,6 +1405,11 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                     app.round_corners();
                     app.stage_frame();
                 });
+                #[cfg(windows)]
+                if let Some(Some(area)) = with(App::grow) {
+                    let _ = SetWindowPos(window, None, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+                    with(|app| app.grown(area));
+                }
                 // Paint now, because input could otherwise hold the frame back.
                 let _ = UpdateWindow(window);
                 return LRESULT(0);
@@ -1519,6 +1550,10 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             WM_DPICHANGED => {
                 let suggested = *(lparam.0 as *const RECT);
                 if let Some((width, height)) = with(|app| {
+                    #[cfg(windows)]
+                    {
+                        app.growing = None;
+                    }
                     app.surface = None;
                     app.size()
                 }) {
@@ -1531,12 +1566,28 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 // Around its middle, and not beyond the screen.
                 let mut now = RECT::default();
                 let _ = GetWindowRect(window, &mut now);
-                if let Some((work, (width, height))) = with(|app| {
-                    app.surface = None;
-                    (app.work_area(), app.size())
+                if let Some((work, (width, height), glides)) = with(|app| {
+                    let before = app.dpi;
+                    let size = app.size();
+                    let glides = cfg!(windows) && app.surface.is_some() && !app.motion.get_mut().off;
+                    if glides {
+                        app.dpi = before;
+                    } else {
+                        app.surface = None;
+                    }
+                    (app.work_area(), size, glides)
                 }) {
                     let x = ((now.left + now.right - width) / 2).min(work.right - width).max(work.left);
                     let y = ((now.top + now.bottom - height) / 2).min(work.bottom - height).max(work.top);
+                    #[cfg(windows)]
+                    if glides {
+                        with(|app| {
+                            app.growing = Some((now, RECT { left: x, top: y, right: x + width, bottom: y + height }, Instant::now()));
+                            let _ = app.frames.send(());
+                        });
+                        return LRESULT(0);
+                    }
+                    let _ = glides;
                     let _ = SetWindowPos(window, None, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
                     let _ = InvalidateRect(window, None, false);
                 }
@@ -1544,18 +1595,24 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             #[cfg(windows)]
             WM_SIZING => {
                 with(|app| {
-                    app.sizing = true;
+                    (app.sizing, app.growing) = (true, None);
                     let least = GetDpiForWindow(window) as f32 / 96.0 * settings::SMALLEST as f32 / 100.0;
                     shell::keep_shape(&mut *(lparam.0 as *mut RECT), wparam.0 as u32, ui::HEIGHT + ui::TOP, ui::WIDTH, least, app.work_area());
                 });
                 return LRESULT(1);
             }
             #[cfg(windows)]
-            WM_SIZE if with(|app| app.sizing) == Some(true) => {
+            WM_SIZE if with(|app| app.sizing || app.growing.is_some()) == Some(true) => {
                 with(|app| {
-                    let scale = (lparam.0 & 0xffff) as f32 / ui::WIDTH;
-                    (app.dpi, app.surface) = (scale * 96.0, None);
-                    app.settings.size = (scale * 9600.0 / GetDpiForWindow(window) as f32).round() as u32;
+                    let (width, height) = (lparam.0 as u32 & 0xffff, lparam.0 as u32 >> 16);
+                    let scale = width as f32 / ui::WIDTH;
+                    app.dpi = scale * 96.0;
+                    if !app.surface.as_ref().is_some_and(|(_, canvas)| canvas.resize(width, height, app.dpi)) {
+                        app.surface = None;
+                    }
+                    if app.sizing {
+                        app.settings.size = (scale * 9600.0 / GetDpiForWindow(window) as f32).round() as u32;
+                    }
                 });
                 let _ = InvalidateRect(window, None, false);
                 let _ = UpdateWindow(window);
@@ -1564,6 +1621,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             WM_EXITSIZEMOVE if with(|app| std::mem::take(&mut app.sizing)) == Some(true) => {
                 with(|app| {
                     app.settings.save();
+                    app.surface.iter().for_each(|(_, canvas)| canvas.renew());
                     app.refresh();
                 });
             }

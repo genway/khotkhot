@@ -174,6 +174,8 @@ pub struct Canvas {
     pictures: RefCell<Vec<((u32, bool), ID2D1Bitmap)>>,
     /// Letters that are pictures, and how large they were drawn. Windows needs milliseconds for each.
     stickers: RefCell<Vec<(String, f32, ID2D1Bitmap)>>,
+    /// What `kept` drew: the place it is for, what it shows, and the picture.
+    kept: RefCell<HashMap<u32, (u64, ID2D1Bitmap)>>,
 }
 
 impl Canvas {
@@ -199,6 +201,20 @@ impl Canvas {
         }
     }
 
+    /// Follows the window to a new size and keeps what was made. Its pictures stay a little blurred until `renew`.
+    pub fn resize(&self, width: u32, height: u32, dpi: f32) -> bool {
+        unsafe {
+            self.target.SetDpi(dpi, dpi);
+            self.target.cast::<ID2D1HwndRenderTarget>().and_then(|target| target.Resize(&D2D_SIZE_U { width, height })).is_ok()
+        }
+    }
+
+    /// Pictures are drawn again, for a new size.
+    pub fn renew(&self) {
+        self.stickers.borrow_mut().clear();
+        self.kept.borrow_mut().clear();
+    }
+
     /// Draws into a picture in memory, which the target is bound to first. One unit is one pixel.
     pub fn for_picture(tools: &Tools) -> Result<(ID2D1DCRenderTarget, Canvas)> {
         let properties = D2D1_RENDER_TARGET_PROPERTIES {
@@ -215,7 +231,7 @@ impl Canvas {
 
     fn on(target: ID2D1RenderTarget) -> Result<Canvas> {
         let solid = unsafe { target.CreateSolidColorBrush(&color(0), None)? };
-        Ok(Canvas { target, solid, gradients: RefCell::default(), blends: RefCell::default(), pictures: RefCell::default(), stickers: RefCell::default() })
+        Ok(Canvas { target, solid, gradients: RefCell::default(), blends: RefCell::default(), pictures: RefCell::default(), stickers: RefCell::default(), kept: RefCell::default() })
     }
 
     /// Draws only inside `area`, with the origin `top` below the surface's edge. A glass surface starts out clear.
@@ -369,6 +385,35 @@ impl Pen<'_> {
                 self.target.DrawBitmap(bitmap, Some(&area), strength, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             }
         }
+    }
+
+    /// Draws `area` once for each `key`, and from a picture until the key changes. `place` is a number of its own.
+    pub fn kept(&self, place: u32, key: u64, area: Rect, draw: impl FnOnce(&Pen)) {
+        let (left, top, zoom) = self.origin.get();
+        let known = self.canvas.kept.borrow().get(&place).filter(|(taken, _)| *taken == key).map(|(_, bitmap)| bitmap.clone());
+        let take = || unsafe {
+            let size = D2D_SIZE_F { width: area.w, height: area.h };
+            let target = self.canvas.target.CreateCompatibleRenderTarget(Some(&size), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE)?;
+            target.BeginDraw();
+            target.Clear(None);
+            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let pen = Pen { canvas: self.canvas, tools: self.tools, target: target.cast()?, origin: Cell::new((-area.x, -area.y, 1.0)) };
+            pen.place(0.0, 0.0, 1.0);
+            draw(&pen);
+            target.EndDraw(None, None)?;
+            target.GetBitmap()
+        };
+        let Some(bitmap) = known.or_else(|| take().ok()) else { return };
+        unsafe {
+            let (mut across, mut down) = (0.0, 0.0);
+            self.target.GetDpi(&mut across, &mut down);
+            // On whole pixels it stays sharp.
+            let whole = |start: f32, at: f32| (((start + at * zoom) * across / 96.0).round() * 96.0 / across - start) / zoom;
+            let size = bitmap.GetSize();
+            let area = rect(whole(left, area.x), whole(top, area.y), size.width, size.height);
+            self.target.DrawBitmap(&bitmap, Some(&area.d2d()), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+        }
+        self.canvas.kept.borrow_mut().insert(place, (key, bitmap));
     }
 
     pub fn forget_pictures(&self) {

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::draw::{Face, has_new_pictures};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub const LOOKS: [&str; 3] = ["Classic", "Switches", "Studio"];
 const STUDIO: usize = 2;
@@ -10,7 +11,7 @@ pub const KEYBOARDS: [&str; 4] = ["Classic", "Console", "Booth", "Stage"];
 const BOOTH: usize = 2;
 
 /// The sizes of the window that have a button, in percent.
-pub const SIZES: [(&str, u32); 4] = [("Small", 100), ("Medium", 120), ("Large", 140), ("Largest", 165)];
+pub const SIZES: [(&str, u32); 3] = [("Small", 100), ("Medium", 120), ("Large", 140)];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Caps {
@@ -551,7 +552,7 @@ impl App {
     /// A small copy of the page of keys, in one of the looks.
     pub(super) fn draw_look(&self, pen: &Pen, theme: &Theme, look: usize, face: Rect) {
         let whole = rect(0.0, -TOP, WIDTH, HEIGHT + TOP);
-        self.draw_small(pen, theme, (look, self.settings.keyboard as usize), face, whole, || {
+        self.draw_small(pen, theme, (look, self.settings.keyboard as usize), face, whole, |pen| {
             self.draw_page(pen, View::Keys, whole);
             self.draw_shared(pen, View::Keys, whole);
             self.draw_frame(pen, theme, whole);
@@ -561,16 +562,24 @@ impl App {
     /// A small copy of one of the keyboards.
     pub(super) fn draw_small_keyboard(&self, pen: &Pen, theme: &Theme, keyboard: usize, face: Rect) {
         let part = rect(20.0, 78.0, 740.0, 740.0 * face.h / face.w);
-        self.draw_small(pen, theme, (0, keyboard), face, part, || self.draw_keyboard(pen, theme, &self.items_of(View::Keys), part));
+        self.draw_small(pen, theme, (0, keyboard), face, part, |pen| self.draw_keyboard(pen, theme, &self.items_of(View::Keys), part));
     }
 
-    /// Fills `face` with `part` of the page of keys.
-    fn draw_small(&self, pen: &Pen, theme: &Theme, shown: (usize, usize), face: Rect, part: Rect, draw: impl FnOnce()) {
-        let scale = face.w / part.w;
-        pen.fill(face, 8.0, Fill::Color(theme.paper));
-        self.shown.set(Some(shown));
-        pen.clip(face.inset(1.0, 1.0, 1.0, 1.0), || pen.zoomed(face.x - part.x * scale, face.y - part.y * scale, scale, draw));
-        self.shown.set(None);
+    /// Fills `face` with `part` of the page of keys. That has hundreds of parts, so it is drawn again only when something in it changes.
+    fn draw_small(&self, pen: &Pen, theme: &Theme, shown: (usize, usize), face: Rect, part: Rect, draw: impl FnOnce(&Pen)) {
+        let mut key = DefaultHasher::new();
+        let settings = &self.settings;
+        let voice = (self.voice, self.is_favorite(self.voice), self.is_heard(self.voice), self.news(), self.hush());
+        let state = (settings.volume, settings.paused, settings.get(Flag::Stereo), self.glass, self.pressed.is_empty());
+        (shown, std::ptr::from_ref(theme) as usize, voice, state).hash(&mut key);
+        let place = if part.x > 0.0 { LOOKS.len() + shown.1 } else { shown.0 };
+        pen.kept(place as u32, key.finish(), face, |pen| {
+            let scale = face.w / part.w;
+            pen.fill(face, 8.0, Fill::Color(theme.paper));
+            self.shown.set(Some(shown));
+            pen.clip(face.inset(1.0, 1.0, 1.0, 1.0), || pen.zoomed(face.x - part.x * scale, face.y - part.y * scale, scale, || draw(pen)));
+            self.shown.set(None);
+        });
     }
 }
 
