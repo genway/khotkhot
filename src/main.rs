@@ -45,7 +45,7 @@ use pointer::Pointer;
 use settings::{CHOICES, Flag, LEAST_TINT, Settings};
 use shell::Tray;
 use sound::{Note, Player};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 use std::mem::size_of;
@@ -71,6 +71,8 @@ const HIDE_MENU: u32 = WM_APP + 11;
 const OPEN: u32 = WM_APP + 3;
 const HIDE: u32 = WM_APP + 4;
 const FRAME: u32 = WM_APP + 5;
+/// The size of the window was chosen.
+const RESIZE: u32 = WM_APP + 20;
 /// A sound has arrived from the web, or has failed to.
 const FETCHED: u32 = WM_APP + 6;
 const IMPORT: u32 = WM_APP + 7;
@@ -143,6 +145,13 @@ pub struct App {
     last_app: Option<String>,
 
     theme: &'static ui::Theme,
+    /// The look of the small copy that is being drawn in the settings.
+    shown: Cell<Option<usize>>,
+    /// Where on the keyboard the last key went down, from 0 to 1, and how many did.
+    beat: (f32, u32),
+    /// The user is dragging an edge of the window.
+    #[cfg(windows)]
+    sizing: bool,
     /// The window is see-through, and Windows allows that.
     glass: bool,
     transparency: bool,
@@ -222,7 +231,11 @@ impl App {
             passwords: None,
             front: String::new(),
             last_app: None,
-            theme: settings.look(),
+            theme: settings.colors(),
+            shown: Cell::new(None),
+            beat: (0.5, 0),
+            #[cfg(windows)]
+            sizing: false,
             glass: false,
             transparency: true,
             motion: RefCell::new(Motion::new()),
@@ -375,9 +388,13 @@ impl App {
     /// Moves a key on the drawn keyboard.
     fn show(&mut self, scan: u16, down: bool) {
         let changed = if down { self.pressed.insert(scan) } else { self.pressed.remove(&scan) };
-        if let Some(area) = ui::key_area(scan).filter(|_| changed && self.view == View::Keys) {
-            self.redraw(ui::key_change(area));
-            self.redraw(ui::LAMP);
+        let look = self.look();
+        if let Some(area) = ui::key_area(look, scan).filter(|_| changed && self.view == View::Keys) {
+            if down {
+                self.beat = ((area.x + area.w / 2.0) / ui::WIDTH, self.beat.1.wrapping_add(1));
+            }
+            self.redraw(ui::key_change(look, area));
+            self.beating().iter().for_each(|area| self.redraw(*area));
         }
     }
 
@@ -585,6 +602,7 @@ impl App {
         }
         let Some(pack) = self.load(voice) else { return };
         self.pack = pack;
+        self.turn_to(voice);
         (self.voice, self.highlight) = (voice, voice);
         if self.view == View::Sounds {
             if !self.listed().contains(&voice) {
@@ -610,7 +628,11 @@ impl App {
     fn set_volume(&mut self, volume: u32) {
         self.settings.volume = volume;
         self.player.controls.volume.store(volume, Relaxed);
-        self.redraw(ui::VOLUME_ZONE);
+        self.redraw(self.volume_zone());
+        if self.look() > 0 {
+            // The displays say it too.
+            self.beating().iter().for_each(|area| self.redraw(*area));
+        }
         self.announce();
         self.refresh_menu();
     }
@@ -785,7 +807,7 @@ impl App {
     }
 
     fn apply_theme(&mut self) {
-        self.theme = self.settings.look();
+        self.theme = self.settings.colors();
         self.transparency = settings::transparency();
         self.motion.get_mut().off = !shell::animations();
         self.glass = self.dress();
@@ -888,6 +910,16 @@ impl App {
                 self.settings.backdrop = backdrop;
                 self.settings.save();
                 self.apply_theme();
+            }
+            Id::Look(look) => {
+                self.settings.look = look;
+                self.settings.save();
+            }
+            Id::Size(i) => {
+                self.settings.size = ui::SIZES[i as usize].1;
+                self.settings.save();
+                // Posted, because the window answers at once.
+                let _ = unsafe { PostMessageW(self.window, RESIZE, WPARAM(0), LPARAM(0)) };
             }
             Id::Transparency => shell::open("ms-settings:personalization-colors"),
             Id::Link(i) => shell::open(ui::LINKS[i].1),
@@ -1176,8 +1208,8 @@ impl App {
             let work = self.work_area();
             // Shrink to fit a small screen.
             let height = ui::TOP + ui::HEIGHT;
-            let fit = (work.bottom - work.top) as f32 / height;
-            let scale = (dpi as f32 / 96.0).min(fit);
+            let fit = ((work.bottom - work.top) as f32 / height).min((work.right - work.left) as f32 / ui::WIDTH);
+            let scale = (dpi as f32 / 96.0 * self.settings.size as f32 / 100.0).min(fit);
             self.dpi = scale * 96.0;
             ((ui::WIDTH * scale) as i32, (height * scale) as i32)
         }
@@ -1339,6 +1371,10 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
             // The page covers the whole window and draws its own title bar.
             WM_NCCALCSIZE if wparam.0 != 0 => return LRESULT(0),
             WM_NCHITTEST => {
+                #[cfg(windows)]
+                if let Some(edge) = shell::edge(window, on_screen) {
+                    return LRESULT(edge as isize);
+                }
                 let grip = with(|app| {
                     let (x, y) = pointer(app, on_screen);
                     app.is_grip(x, y)
@@ -1351,6 +1387,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 let shape = with(|app| {
                     let (x, y) = pointer(app, at);
                     match app.item_at(x, y) {
+                        _ if app.slider_near(x, y) == Some(Id::Volume) && app.has_knob() => IDC_HAND,
                         _ if app.slider_near(x, y).is_some() => IDC_SIZEWE,
                         Some(Id::Minimize | Id::Close | Id::Scroll) | None => IDC_ARROW,
                         Some(_) => IDC_HAND,
@@ -1469,6 +1506,46 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 }
                 return LRESULT(0);
             }
+            RESIZE => {
+                // Around its middle, and not beyond the screen.
+                let mut now = RECT::default();
+                let _ = GetWindowRect(window, &mut now);
+                if let Some((work, (width, height))) = with(|app| {
+                    app.surface = None;
+                    (app.work_area(), app.size())
+                }) {
+                    let x = ((now.left + now.right - width) / 2).min(work.right - width).max(work.left);
+                    let y = ((now.top + now.bottom - height) / 2).min(work.bottom - height).max(work.top);
+                    let _ = SetWindowPos(window, None, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    let _ = InvalidateRect(window, None, false);
+                }
+            }
+            #[cfg(windows)]
+            WM_SIZING => {
+                with(|app| {
+                    app.sizing = true;
+                    let least = GetDpiForWindow(window) as f32 / 96.0 * settings::SMALLEST as f32 / 100.0;
+                    shell::keep_shape(&mut *(lparam.0 as *mut RECT), wparam.0 as u32, ui::HEIGHT + ui::TOP, ui::WIDTH, least, app.work_area());
+                });
+                return LRESULT(1);
+            }
+            #[cfg(windows)]
+            WM_SIZE if with(|app| app.sizing) == Some(true) => {
+                with(|app| {
+                    let scale = (lparam.0 & 0xffff) as f32 / ui::WIDTH;
+                    (app.dpi, app.surface) = (scale * 96.0, None);
+                    app.settings.size = (scale * 9600.0 / GetDpiForWindow(window) as f32).round() as u32;
+                });
+                let _ = InvalidateRect(window, None, false);
+                let _ = UpdateWindow(window);
+            }
+            #[cfg(windows)]
+            WM_EXITSIZEMOVE if with(|app| std::mem::take(&mut app.sizing)) == Some(true) => {
+                with(|app| {
+                    app.settings.save();
+                    app.refresh();
+                });
+            }
             // Hiding the window also removes it from the taskbar.
             WM_SIZE if wparam.0 == SIZE_MINIMIZED as usize => {
                 if with(|app| app.settings.get(Flag::Minimize)) == Some(true) {
@@ -1571,6 +1648,7 @@ mod tests {
         let mut app = App::new(shell::create_window().unwrap()).unwrap();
         app.mute_ding(false);
         app.voices.retain(|voice| voice.kind != MINE);
+        app.settings.look = 0;
         // Another test may just have saved a sound of its own as the chosen one.
         app.voice = app.voice.min(app.voices.len() - 1);
         app.highlight = app.voice;
@@ -1775,8 +1853,12 @@ mod tests {
         let pages = (0..=ALL).map(|kind| (View::Sounds, kind)).chain((0..ui::TABS.len()).map(|tab| (View::Settings, tab)));
         // The page about keys on the screen has parts of its own.
         let parts = (1..5).map(|part| (View::Settings, ui::STROKES + part * 100)).chain([(View::Settings, ui::POINTER + 100)]);
-        for (view, page) in [(View::Keys, 0)].into_iter().chain(pages).chain(parts) {
+        let looks = (0..ui::LOOKS.len()).map(|look| (View::Keys, look));
+        for (view, page) in looks.chain(pages).chain(parts) {
             (app.view, app.offset, app.part) = (view, 0.0, page as u32 / 100);
+            if view == View::Keys {
+                app.settings.look = page as u32;
+            }
             let page = page % 100;
             if view == View::Sounds { app.kind = page } else { app.tab = page }
             let items = app.items();
@@ -1793,6 +1875,41 @@ mod tests {
                 assert!(other.is_none(), "{:?} {:?}", item.id, other.map(|other| other.id));
             }
         }
+    }
+
+    #[test]
+    fn the_knob_turns_and_looks_change() {
+        let mut app = app();
+        let (look, volume) = (app.settings.look, app.settings.volume);
+        app.settings.look = 1;
+        let knob = app.items().into_iter().find(|item| item.id == Id::Volume).unwrap().area;
+        let (x, y) = (knob.x + knob.w / 2.0, knob.y + knob.h / 2.0);
+        app.mouse_down(x, y - 40.0);
+        assert_eq!(app.settings.volume, 100);
+        app.mouse_move(x + 40.0, y);
+        assert_eq!(app.settings.volume, 167);
+        // Below the knob it stays at the nearer end.
+        app.mouse_move(x - 1.0, y + 40.0);
+        assert_eq!(app.settings.volume, 200);
+        app.mouse_up(None);
+        app.scroll(x, y, -48);
+        assert_eq!(app.settings.volume, 198);
+        // The pictures beside the chosen sound are the sounds before and after it.
+        app.settings.look = 3;
+        let voice = app.voice;
+        let next = app.items().into_iter().filter(|item| matches!(item.id, Id::Row(_))).max_by(|a, b| a.area.w.total_cmp(&b.area.w).then(a.area.x.total_cmp(&b.area.x))).unwrap();
+        let (x, y) = (next.area.x + 30.0, next.area.y + 30.0);
+        app.mouse_down(x, y);
+        app.mouse_up(Some((x, y)));
+        assert_eq!(app.voice, (voice + 1) % app.voices.len());
+        app.set_voice(voice);
+        app.go(View::Settings);
+        app.activate(Id::Tab(ui::LOOK));
+        app.activate(Id::Look(4));
+        assert_eq!((app.settings.look, app.look()), (4, 4));
+        app.settings.look = look;
+        app.set_volume(volume);
+        app.settings.save();
     }
 
     #[test]

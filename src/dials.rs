@@ -1,6 +1,6 @@
 //! Everything that can be changed about the keys and the mouse on the screen. Each choice is one number.
 
-use crate::ui::THEMES;
+use crate::ui::WORN;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dial {
@@ -12,7 +12,7 @@ pub enum Dial {
     Gap,
     Strength,
     Panel,
-    /// 0 follows the app, then come `THEMES` and `PAIRS`, and `CUSTOM` is the user's own.
+    /// 0 follows the app, then come the first `THEMES` and `PAIRS`, and `CUSTOM` is the user's own.
     Palette,
     Key,
     Modifier,
@@ -140,7 +140,7 @@ pub const CURSORS: [&str; 18] = [
     "Dot", "Ring", "Double", "Dotted", "Cross", "Target", "Dot aim", "Duo aim", "Square",
 ];
 /// The palette that holds the user's own colors.
-pub const CUSTOM: u32 = (THEMES.len() + PAIRS.len()) as u32 + 1;
+pub const CUSTOM: u32 = (WORN + PAIRS.len()) as u32 + 1;
 /// Palettes with colored modifiers beside dark keys.
 pub const PAIRS: [(&str, u32); 8] = [
     ("Orange", 0xff6d26ff),

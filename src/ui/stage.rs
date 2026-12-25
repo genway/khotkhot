@@ -93,9 +93,9 @@ fn script(about: Dial) -> Vec<(u16, bool, u32)> {
 pub fn colors(dials: &Dials, palette: u32, app: &Theme) -> Colors {
     let theme = match palette as usize {
         0 => app,
-        n if n <= THEMES.len() => &THEMES[n - 1].1,
+        n if n <= WORN => &THEMES[n - 1].1,
         n if palette < CUSTOM => {
-            let modifier = PAIRS[n - 1 - THEMES.len()].1;
+            let modifier = PAIRS[n - 1 - WORN].1;
             return Colors {
                 key: 0x3b3b3dff,
                 modifier,
@@ -670,7 +670,7 @@ impl App {
                     _ => pen.line(ARROWS[(side as usize - 1) ^ 1], (x, y), 1.0, color, 1.6),
                 }
             }
-            (Id::Choice(..) | Id::Updates(_), Kind::Radio(on)) => {
+            (Id::Choice(..) | Id::Updates(_) | Id::Size(_), Kind::Radio(on)) => {
                 let lit = toggle(on);
                 light(lit);
                 pen.text(&item.label, area.inset(0.0, 0.0, 0.0, 1.0), 12.5, if on { 600 } else { 400 }, Align::Center, ink(lit.max(hover)));
@@ -719,6 +719,7 @@ impl App {
                     self.set_slider(id, value_at(area, least as f32, most as f32, x));
                 }
             }
+            Id::Volume => self.set_volume(self.volume_at(x, y)),
             _ => self.set_slider(id, slider_at(id, x)),
         }
     }
@@ -1134,8 +1135,8 @@ fn draw_paint(pen: &Pen, theme: &Theme, look: &Colors, paint: usize, face: Rect,
 fn palette_name(palette: u32) -> &'static str {
     match palette as usize {
         0 => "App",
-        n if n <= THEMES.len() => THEMES[n - 1].0,
-        n if palette < CUSTOM => PAIRS[n - 1 - THEMES.len()].0,
+        n if n <= WORN => THEMES[n - 1].0,
+        n if palette < CUSTOM => PAIRS[n - 1 - WORN].0,
         _ => "Yours",
     }
 }

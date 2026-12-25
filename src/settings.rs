@@ -3,7 +3,7 @@
 use crate::corners;
 use crate::dials::Dials;
 use crate::keys::MAC;
-use crate::ui::{THEMES, Theme};
+use crate::ui::{LOOKS, THEMES, Theme};
 
 #[cfg_attr(windows, path = "settings/windows.rs")]
 #[cfg_attr(unix, path = "settings/unix.rs")]
@@ -73,6 +73,10 @@ pub struct Settings {
     pub paused: bool,
     /// 0 follows Windows. The rest count `THEMES` from 1.
     pub theme: u32,
+    /// One of the looks of the page of keys.
+    pub look: u32,
+    /// The size of the window, in percent.
+    pub size: u32,
     /// What is behind the window's colors: 0 is nothing, then Mica, Mica Alt and Acrylic.
     pub backdrop: u32,
     /// How much of the theme's color covers the backdrop, in percent.
@@ -92,6 +96,9 @@ pub struct Settings {
 /// A thinner tint would make text hard to read.
 pub const LEAST_TINT: u32 = 40;
 
+/// A smaller window, in percent, would be hard to read.
+pub const SMALLEST: u32 = 80;
+
 impl Settings {
     pub fn load() -> Settings {
         let flags = std::array::from_fn(|i| match CHOICES[i].flag {
@@ -108,6 +115,8 @@ impl Settings {
             volume: read_number(HOME, "Volume").unwrap_or(55).min(200),
             paused: read_number(HOME, "Paused").unwrap_or(0) != 0,
             theme: read_number(HOME, "Theme").unwrap_or(0).min(THEMES.len() as u32),
+            look: read_number(HOME, "Look").unwrap_or(4).min(LOOKS.len() as u32 - 1),
+            size: read_number(HOME, "Size").unwrap_or(120).clamp(SMALLEST, 300),
             backdrop: read_number(HOME, "Backdrop").unwrap_or(0).min(3),
             tint: read_number(HOME, "Tint").unwrap_or(70).clamp(LEAST_TINT, 100),
             corners: read_number(HOME, "Corners").unwrap_or(0).min(corners::LARGEST),
@@ -136,6 +145,8 @@ impl Settings {
         write_number(HOME, "Volume", self.volume);
         write_number(HOME, "Paused", self.paused as u32);
         write_number(HOME, "Theme", self.theme);
+        write_number(HOME, "Look", self.look);
+        write_number(HOME, "Size", self.size);
         write_number(HOME, "Backdrop", self.backdrop);
         write_number(HOME, "Tint", self.tint);
         write_number(HOME, "Corners", self.corners);
@@ -146,12 +157,12 @@ impl Settings {
         write_text(HOME, "QuietApps", &self.quiet.join("|"));
     }
 
-    pub fn look(&self) -> &'static Theme {
-        let look = match self.theme {
+    pub fn colors(&self) -> &'static Theme {
+        let theme = match self.theme {
             0 => store::is_dark() as usize,
             theme => theme as usize - 1,
         };
-        &THEMES[look].1
+        &THEMES[theme].1
     }
 }
 

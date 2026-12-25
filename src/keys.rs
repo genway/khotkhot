@@ -62,7 +62,7 @@ pub fn position(scan: u16) -> f32 {
 }
 
 fn place(scan: u16) -> f32 {
-    let center = |scan| ui::key_area(scan).map(|area| area.x + area.w / 2.0);
+    let center = |scan| ui::key_area(0, scan).map(|area| area.x + area.w / 2.0);
     match (center(scan), center(self::scan("q")), center(self::scan("p"))) {
         (Some(x), Some(q), Some(p)) => ((x - q) / (p - q) * 1.8 - 0.9).clamp(-1.0, 1.0),
         // The key beside the left Shift of European keyboards.

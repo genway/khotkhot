@@ -682,7 +682,7 @@ fn letter(text: &str, both: bool) -> (f32, i32) {
 }
 
 fn width(tools: &Tools, stroke: &Stroke, dials: &Dials) -> f32 {
-    width_with(|text, size, weight| tools.measure(text, size, weight), stroke, dials)
+    width_with(|text, size, weight| tools.measure(crate::draw::Face::Plain, text, size, weight), stroke, dials)
 }
 
 pub fn cap_width(pen: &Pen, stroke: &Stroke, dials: &Dials) -> f32 {

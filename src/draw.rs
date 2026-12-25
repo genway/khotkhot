@@ -52,6 +52,16 @@ pub enum Align {
     Right,
 }
 
+/// The kind of letters. A computer without the last two shows its usual ones.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Face {
+    Plain,
+    /// Tall and narrow, for a large name.
+    Narrow,
+    /// All letters are equally wide, as on the display of a machine.
+    Machine,
+}
+
 type Point = (f32, f32);
 
 #[derive(PartialEq, Debug)]

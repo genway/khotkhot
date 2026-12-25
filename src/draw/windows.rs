@@ -1,6 +1,6 @@
 //! Direct2D helpers.
 
-use super::{Align, Fill, Rect, Step, Stop, parse_path, rect};
+use super::{Align, Face, Fill, Rect, Step, Stop, parse_path, rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use windows::Foundation::Numerics::Matrix3x2;
@@ -27,9 +27,9 @@ impl Rect {
 pub struct Tools {
     factory: ID2D1Factory,
     write: IDWriteFactory,
-    formats: RefCell<HashMap<(u32, i32, Align), IDWriteTextFormat>>,
+    formats: RefCell<HashMap<(Face, u32, i32, Align), IDWriteTextFormat>>,
     paths: RefCell<HashMap<*const u8, ID2D1PathGeometry>>,
-    widths: RefCell<HashMap<(String, u32, i32), f32>>,
+    widths: RefCell<HashMap<(String, Face, u32, i32), f32>>,
 }
 
 impl Tools {
@@ -45,15 +45,19 @@ impl Tools {
         }
     }
 
-    fn format(&self, size: f32, weight: i32, align: Align) -> Result<IDWriteTextFormat> {
-        let key = ((size * 4.0) as u32, weight, align);
+    fn format(&self, face: Face, size: f32, weight: i32, align: Align) -> Result<IDWriteTextFormat> {
+        let key = (face, (size * 4.0) as u32, weight, align);
         if let Some(format) = self.formats.borrow().get(&key) {
             return Ok(format.clone());
         }
         let format = unsafe {
             let (weight, style) = (DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL);
-            let normal = DWRITE_FONT_STRETCH_NORMAL;
-            let format = self.write.CreateTextFormat(w!("Segoe UI"), None, weight, style, normal, size, w!("en-us"))?;
+            let (family, stretch) = match face {
+                Face::Plain => (w!("Segoe UI"), DWRITE_FONT_STRETCH_NORMAL),
+                Face::Narrow => (w!("Bahnschrift"), DWRITE_FONT_STRETCH_CONDENSED),
+                Face::Machine => (w!("Consolas"), DWRITE_FONT_STRETCH_NORMAL),
+            };
+            let format = self.write.CreateTextFormat(family, None, weight, style, stretch, size, w!("en-us"))?;
             format.SetTextAlignment(match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -70,13 +74,13 @@ impl Tools {
     }
 
     /// The width of a short text. Widths are kept, so this is for the names of keys and not for what people write.
-    pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
-        let key = (text.to_owned(), (size * 4.0) as u32, weight);
+    pub fn measure(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
+        let key = (text.to_owned(), face, (size * 4.0) as u32, weight);
         if let Some(width) = self.widths.borrow().get(&key) {
             return *width;
         }
         let units: Vec<u16> = text.encode_utf16().collect();
-        let width = self.format(size, weight, Align::Left).and_then(|format| unsafe {
+        let width = self.format(face, size, weight, Align::Left).and_then(|format| unsafe {
             let mut metrics = DWRITE_TEXT_METRICS::default();
             self.write.CreateTextLayout(&units, &format, 4000.0, 100.0)?.GetMetrics(&mut metrics)?;
             Ok(metrics.widthIncludingTrailingWhitespace)
@@ -396,7 +400,11 @@ impl Pen<'_> {
     }
 
     pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
-        self.tools.measure(text, size, weight)
+        self.tools.measure(Face::Plain, text, size, weight)
+    }
+
+    pub fn measure_in(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
+        self.tools.measure(face, text, size, weight)
     }
 
     pub fn dot(&self, (x, y): (f32, f32), radius: f32, value: u32) {
@@ -404,8 +412,13 @@ impl Pen<'_> {
     }
 
     pub fn text(&self, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
+        self.text_in(Face::Plain, text, area, size, weight, align, value);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in(&self, face: Face, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
         let units: Vec<u16> = text.encode_utf16().collect();
-        if let (Ok(format), Some(brush)) = (self.tools.format(size, weight, align), self.brush(Fill::Color(value), area)) {
+        if let (Ok(format), Some(brush)) = (self.tools.format(face, size, weight, align), self.brush(Fill::Color(value), area)) {
             let (options, measure) = (D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             unsafe { self.target.DrawText(&units, &format, &area.d2d(), &brush, options, measure) };
         }

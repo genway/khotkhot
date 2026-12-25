@@ -1,7 +1,7 @@
 //! Draws into a picture in memory, for Linux and the Mac.
 
-use super::{Align, Fill, Rect, Step, Stop, parse_path, rect};
-use cosmic_text::{Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
+use super::{Align, Face, Fill, Rect, Step, Stop, parse_path, rect};
+use cosmic_text::{Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping, Stretch, SwashCache, SwashContent, Weight, Wrap};
 use port::Win32::Foundation::{HWND, RECT};
 use port::core::Result;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -19,7 +19,7 @@ struct Line {
 struct Letters {
     fonts: FontSystem,
     shapes: SwashCache,
-    lines: HashMap<(String, u32, i32, u32), Rc<Line>>,
+    lines: HashMap<(String, Face, u32, i32, u32), Rc<Line>>,
 }
 
 thread_local!(static LETTERS: OnceCell<RefCell<Letters>> = const { OnceCell::new() });
@@ -45,8 +45,8 @@ const BASE: f32 = 0.355;
 
 impl Letters {
     /// `size` is in pixels. What is wider than `most` ends in three dots.
-    fn line(&mut self, text: &str, size: f32, weight: i32, most: f32) -> Rc<Line> {
-        let key = (text.to_owned(), (size * 16.0) as u32, weight, if most.is_finite() { (most * 4.0).max(0.0) as u32 } else { u32::MAX });
+    fn line(&mut self, face: Face, text: &str, size: f32, weight: i32, most: f32) -> Rc<Line> {
+        let key = (text.to_owned(), face, (size * 16.0) as u32, weight, if most.is_finite() { (most * 4.0).max(0.0) as u32 } else { u32::MAX });
         if let Some(line) = self.lines.get(&key) {
             return line.clone();
         }
@@ -56,7 +56,12 @@ impl Letters {
         if most.is_finite() {
             buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
         }
-        let look = Attrs::new().family(Family::SansSerif).weight(Weight(weight as u16));
+        let look = match face {
+            Face::Plain => Attrs::new().family(Family::SansSerif),
+            Face::Narrow => Attrs::new().family(Family::SansSerif).stretch(Stretch::Condensed),
+            Face::Machine => Attrs::new().family(Family::Monospace),
+        };
+        let look = look.weight(Weight(weight as u16));
         buffer.set_text(text, &look, Shaping::Advanced, Some(cosmic_text::Align::Left));
         buffer.shape_until_scroll(&mut self.fonts, false);
         let mut line = Line { glyphs: Vec::new(), width: 0.0 };
@@ -88,9 +93,9 @@ impl Tools {
         Ok(Tools { paths: RefCell::default() })
     }
 
-    pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
+    pub fn measure(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
         // Measured large, so that the width does not depend on the screen.
-        letters(|letters| letters.line(text, size * 4.0, weight, f32::INFINITY).width / 4.0)
+        letters(|letters| letters.line(face, text, size * 4.0, weight, f32::INFINITY).width / 4.0)
     }
 
     fn path(&self, data: &'static str) -> Option<Path> {
@@ -422,7 +427,11 @@ impl Pen<'_> {
     }
 
     pub fn measure(&self, text: &str, size: f32, weight: i32) -> f32 {
-        self.tools.measure(text, size, weight)
+        self.tools.measure(Face::Plain, text, size, weight)
+    }
+
+    pub fn measure_in(&self, face: Face, text: &str, size: f32, weight: i32) -> f32 {
+        self.tools.measure(face, text, size, weight)
     }
 
     pub fn dot(&self, (x, y): (f32, f32), radius: f32, value: u32) {
@@ -430,15 +439,20 @@ impl Pen<'_> {
     }
 
     pub fn text(&self, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
+        self.text_in(Face::Plain, text, area, size, weight, align, value);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in(&self, face: Face, text: &str, area: Rect, size: f32, weight: i32, align: Align, value: u32) {
         let (left, top, zoom) = self.origin.get();
         letters(|letters| {
             let mut pixels = size * zoom;
             let room = area.w * zoom;
-            let mut line = letters.line(text, pixels, weight, f32::INFINITY);
+            let mut line = letters.line(face, text, pixels, weight, f32::INFINITY);
             if line.width > room {
                 // Fonts are not equally wide. A little smaller is better than cut off.
                 pixels *= (room / line.width).max(0.88);
-                line = letters.line(text, pixels, weight, room + 0.5);
+                line = letters.line(face, text, pixels, weight, room + 0.5);
             }
             let x = left + area.x * zoom
                 + match align {

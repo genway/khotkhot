@@ -729,7 +729,7 @@ impl App {
                         Id::Kind(_) => STAR,
                         Id::Voice => WAVES,
                         Id::Turn(_) => TABS[STROKES].1,
-                        Id::Open => TABS[4].1,
+                        Id::Open => TABS[APP].1,
                         Id::Page => "M2,6H9M15,6H18M12,3V9M2,14H5M11,14H18M8,11V17",
                         _ => LEAVE,
                     };

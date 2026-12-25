@@ -222,6 +222,47 @@ fn load_icon(id: usize, metric: SYSTEM_METRICS_INDEX) -> HICON {
     }
 }
 
+/// The edge of the window under the mouse, for dragging it larger or smaller.
+pub fn edge(window: HWND, at: POINT) -> Option<u32> {
+    let mut area = RECT::default();
+    unsafe { GetWindowRect(window, &mut area) }.ok()?;
+    let reach = unsafe { GetDpiForWindow(window) } as i32 * 6 / 96;
+    // Corners are easier to hit than their two edges.
+    let near = |from: i32, wide: i32| from < wide;
+    let (left, right) = (at.x - area.left, area.right - 1 - at.x);
+    let (top, bottom) = (at.y - area.top, area.bottom - 1 - at.y);
+    if ![left, right, top, bottom].iter().any(|from| near(*from, reach)) {
+        return None;
+    }
+    let corner = reach * 3;
+    Some(match (near(left, corner), near(right, corner), near(top, corner), near(bottom, corner)) {
+        (true, _, true, _) => HTTOPLEFT,
+        (_, true, true, _) => HTTOPRIGHT,
+        (true, _, _, true) => HTBOTTOMLEFT,
+        (_, true, _, true) => HTBOTTOMRIGHT,
+        (true, ..) => HTLEFT,
+        (_, true, ..) => HTRIGHT,
+        (_, _, true, _) => HTTOP,
+        _ => HTBOTTOM,
+    })
+}
+
+/// Keeps the window's shape while an edge is dragged, and its size between `least` and the screen's.
+pub fn keep_shape(area: &mut RECT, side: u32, height: f32, width: f32, least: f32, work: RECT) {
+    let most = ((work.bottom - work.top) as f32 / height).min((work.right - work.left) as f32 / width);
+    let (wide, tall) = ((area.right - area.left) as f32 / width, (area.bottom - area.top) as f32 / height);
+    let scale = match side {
+        WMSZ_TOP | WMSZ_BOTTOM => tall,
+        WMSZ_LEFT | WMSZ_RIGHT => wide,
+        _ => wide.max(tall),
+    };
+    let scale = scale.clamp(least.min(most), most);
+    let (w, h) = ((width * scale) as i32, (height * scale) as i32);
+    // The other edges stay.
+    if matches!(side, WMSZ_LEFT | WMSZ_TOPLEFT | WMSZ_BOTTOMLEFT) { area.left = area.right - w } else { area.right = area.left + w }
+    if matches!(side, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT) { area.top = area.bottom - h } else { area.bottom = area.top + h }
+}
+
 pub fn create_window() -> Result<HWND> {
     unsafe {
         let module = GetModuleHandleW(None)?;
@@ -237,5 +278,25 @@ pub fn create_window() -> Result<HWND> {
         };
         RegisterClassExW(&class);
         CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("KhotKhot"), STYLE, 0, 0, 100, 100, None, None, module, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dragged_edge_keeps_the_shape() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let drag = |side, right, bottom| {
+            let mut area = RECT { left: 100, top: 100, right, bottom };
+            keep_shape(&mut area, side, 590.0, 780.0, 0.8, work);
+            (area.left, area.top, area.right - area.left, area.bottom - area.top)
+        };
+        assert_eq!(drag(WMSZ_RIGHT, 100 + 1170, 300), (100, 100, 1170, 885));
+        assert_eq!(drag(WMSZ_BOTTOMRIGHT, 200, 200), (100, 100, 624, 472));
+        // No larger than the screen, and from the top the bottom edge stays.
+        let large = drag(WMSZ_TOP, 880, 3000);
+        assert!(large.3 <= 1040 && large.1 + large.3 == 3000, "{large:?}");
     }
 }
