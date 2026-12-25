@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: [ports]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows-arm:
+    runs-on: windows-11-arm
+    env:
+      # No Visual C++ files are needed beside the program.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test
+      - run: cargo build --release
+      - name: Start it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/release/khotkhot.exe out/KhotKhot-arm64.exe
+          $app = Start-Process out/KhotKhot-arm64.exe -PassThru
+          Start-Sleep 6
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$pwd/out/screen.png")
+          $app.Refresh()
+          if ($app.HasExited) { throw "It ended with $($app.ExitCode)" }
+          Stop-Process $app
+          Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-arm64
+          path: out

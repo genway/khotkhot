@@ -16,7 +16,12 @@ const ICON_GROUP: u32 = 14;
 const MANIFEST_TYPE: u32 = 24;
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     list_sounds();
+    // Only Windows keeps icons inside the program.
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
+        return;
+    }
     let mut icons = Vec::new();
     let mut groups = Vec::new();
     for (group, file) in [(1, "khotkhot.ico"), (2, "khotkhot-off.ico")] {
@@ -37,7 +42,6 @@ fn main() {
 
     let object = Path::new(&env::var("OUT_DIR").unwrap()).join("resources.o");
     fs::write(&object, coff(&types)).unwrap();
-    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-link-arg-bins={}", object.display());
 }
 
@@ -104,6 +108,8 @@ fn label(id: &str) -> String {
 type Resources = Vec<(u32, Vec<u8>)>;
 
 fn coff(types: &[(u32, Resources)]) -> Vec<u8> {
+    // The processor, and its name for an address that counts from the start of the program (ADDR32NB).
+    let (machine, address) = if env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "aarch64" { (0xAA64, 2u16) } else { (0x8664, 3) };
     fn put(to: &mut Vec<u8>, values: &[u32]) {
         values.iter().for_each(|value| to.extend(value.to_le_bytes()));
     }
@@ -127,7 +133,7 @@ fn coff(types: &[(u32, Resources)]) -> Vec<u8> {
             put(&mut languages, &[0, 0, 0, 1 << 16, ENGLISH, (entries_at + entries.len()) as u32]);
             // The linker turns this offset into an address.
             put(&mut relocations, &[(entries_at + entries.len()) as u32, 0]);
-            relocations.extend(3u16.to_le_bytes()); // IMAGE_REL_AMD64_ADDR32NB
+            relocations.extend(address.to_le_bytes());
             put(&mut entries, &[(data_at + data.len()) as u32, bytes.len() as u32, 0, 0]);
             data.extend(bytes);
             data.resize(data.len().next_multiple_of(8), 0);
@@ -138,7 +144,7 @@ fn coff(types: &[(u32, Resources)]) -> Vec<u8> {
     let relocations_at = 60 + section.len() as u32;
     let symbols_at = relocations_at + relocations.len() as u32;
     let mut object = Vec::new();
-    put(&mut object, &[0x8664 | 1 << 16, 0, symbols_at, 1, 0]);
+    put(&mut object, &[machine | 1 << 16, 0, symbols_at, 1, 0]);
     object.extend(b".rsrc\0\0\0");
     put(&mut object, &[0, 0, section.len() as u32, 60, relocations_at, 0, total as u32, 0x4030_0040]);
     object.extend(section);

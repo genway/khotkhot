@@ -25,7 +25,7 @@ const AWAY: u32 = 120_000;
 const LATEST: &str = "https://api.github.com/repos/genway/khotkhot/releases/latest";
 const FILES: &str = "https://github.com/genway/khotkhot/releases/download";
 pub const PAGE: &str = "https://github.com/genway/khotkhot/releases/latest";
-const NAME: &str = "KhotKhot.exe";
+const NAME: &str = if cfg!(target_arch = "aarch64") { "KhotKhot-arm64.exe" } else { "KhotKhot.exe" };
 
 /// This copy has sounds from `sounds/private`. The release does not have them, so it must not replace this copy.
 pub const OWN: bool = option_env!("KHOTKHOT_OWN").is_some();
