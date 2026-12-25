@@ -13,7 +13,7 @@ lipo -create -output "$app/Contents/MacOS/khotkhot" "$built"/{aarch64,x86_64}-ap
 sed "s/VERSION/$version/" mac/Info.plist > "$app/Contents/Info.plist"
 cp mac/khotkhot.icns "$app/Contents/Resources/"
 # The recordings require these notices when you share the app.
-cat LICENSE NOTICE.md THIRD-PARTY.txt sounds/GPL-2.0.txt sounds/GPL-3.0.txt > "$app/Contents/Resources/LICENSES.txt"
+cat LICENSE NOTICE.md port/THIRD-PARTY.txt sounds/GPL-2.0.txt sounds/GPL-3.0.txt > "$app/Contents/Resources/LICENSES.txt"
 # Without a paid account at Apple, this only proves that the app is whole.
 codesign --force --sign "${SIGN_AS:--}" --options runtime "$app"
 codesign --verify --strict "$app"

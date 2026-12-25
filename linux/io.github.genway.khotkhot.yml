@@ -1,0 +1,31 @@
+# Puts the built program in a Flatpak. linux/bundle.sh fills in FILES.
+app-id: io.github.genway.khotkhot
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: khotkhot
+finish-args:
+  # Its own window is an X11 one, also in Wayland, which cannot show keys over other programs.
+  - --socket=x11
+  - --share=ipc
+  - --socket=pulseaudio
+  # Sounds from links that you add, and the question whether there is a newer version.
+  - --share=network
+  # Wayland tells no program about keys, so they are read from the keyboard itself.
+  # ponytail: only --device=input once Flatpak 1.15.6 is everywhere. Older ones do not know it.
+  - --device=all
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # Whether music plays.
+  - --talk-name=org.mpris.MediaPlayer2.*
+  # Whether a password field has the keyboard.
+  - --talk-name=org.a11y.Bus
+  - --filesystem=xdg-run/at-spi
+modules:
+  - name: khotkhot
+    buildsystem: simple
+    build-commands:
+      - cp -r bin share /app/
+    sources:
+      - type: dir
+        path: FILES
