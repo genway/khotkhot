@@ -26,6 +26,8 @@ const EXTRA_CODES: [(u16, &str); 18] = [
 pub const MAC: bool = cfg!(target_os = "macos");
 /// The names of Ctrl and of the key with the sign of the system.
 pub const CTRL: &str = if MAC { "control" } else { "Ctrl" };
+/// The key that begins most shortcuts, and its name.
+pub const LEAD: (&str, &str) = if MAC { ("command", SYSTEM) } else { ("ctrlLeft", CTRL) };
 pub const SYSTEM: &str = if MAC { "command" } else if cfg!(windows) { "Win" } else { "Super" };
 
 /// What the knob on many keyboards sends for each step that it turns, and what volume keys send.

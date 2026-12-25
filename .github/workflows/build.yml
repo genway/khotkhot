@@ -143,6 +143,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
       - run: cargo test --workspace
+      - run: cargo test -p port -- --nocapture
       - if: always()
         run: |
           cargo build --release --target aarch64-apple-darwin

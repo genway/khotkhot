@@ -161,3 +161,23 @@ pub fn no_headphones() -> Option<bool> {
         _ => true,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_takes_its_time() {
+        // Some machines have no output.
+        let Some(mut speaker) = Speaker::open().filter(|_| ask(SYSTEM, b"dOut", b"glob").is_some_and(|list| list[0] != 0)) else {
+            return println!("no output here");
+        };
+        let start = std::time::Instant::now();
+        assert!((0..100).all(|_| speaker.write(&[[0.0; 2]; FRAMES])));
+        // Half a second of sound, of which a part still waits to be played.
+        let took = start.elapsed().as_millis();
+        println!("100 writes took {took} ms");
+        assert!((300..2000).contains(&took), "{took}");
+        println!("microphone {:?}, music {:?}, no headphones {:?}", microphone_in_use(), music_plays(), no_headphones());
+    }
+}

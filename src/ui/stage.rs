@@ -66,7 +66,7 @@ pub struct Demo {
 fn script(about: Dial) -> Vec<(u16, bool, u32)> {
     let tap = |name| [(keys::scan(name), true, 120), (keys::scan(name), false, 70)];
     let click = [(MOUSE, true, 220), (MOUSE, false, 160)];
-    let [ctrl, shift] = ["ctrlLeft", "shiftLeft"].map(|name| (keys::scan(name), true, 150));
+    let [ctrl, shift] = [keys::LEAD.0, "shiftLeft"].map(|name| (keys::scan(name), true, 150));
     let up = |key: (u16, bool, u32)| (key.0, false, 30);
     match about {
         Dial::Pointer | Dial::Shape | Dial::Always | Dial::Ripple => click.to_vec(),
@@ -992,10 +992,10 @@ impl App {
             }
             let mut showing = dials.clone();
             showing.set(Dial::Only, 0);
-            for (name, down) in [("ctrlLeft", true), ("k", true), ("k", false), ("ctrlLeft", false)] {
+            for (name, down) in [(keys::LEAD.0, true), ("k", true), ("k", false), (keys::LEAD.0, false)] {
                 let key = keys::scan(name);
                 if down {
-                    overlay.strokes.show_again(strokes::sample(key, if name == "k" { "K" } else { keys::CTRL }), &showing, now);
+                    overlay.strokes.show_again(strokes::sample(key, if name == "k" { "K" } else { keys::LEAD.1 }), &showing, now);
                 } else {
                     overlay.strokes.release(key, now);
                 }

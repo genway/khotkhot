@@ -102,19 +102,19 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
     Stroke { key, label: if small { label.to_lowercase() } else { label.into() }, icon, text: label == "Space" }
 }
 
-/// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win.
+/// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win, or control, option, shift and command.
 fn rank(key: u16) -> Option<usize> {
     match keys::name(key)? {
         "ctrlLeft" | "ctrlRight" => Some(0),
-        "shiftLeft" | "shiftRight" => Some(1),
-        "optionLeft" | "optionRight" => Some(2),
+        "shiftLeft" | "shiftRight" => Some(if keys::MAC { 2 } else { 1 }),
+        "optionLeft" | "optionRight" => Some(if keys::MAC { 1 } else { 2 }),
         "command" | "commandRight" => Some(3),
         _ => None,
     }
 }
 
 fn is_shift(key: u16) -> bool {
-    rank(key) == Some(1)
+    matches!(keys::name(key), Some("shiftLeft" | "shiftRight"))
 }
 
 /// Whether Windows says that a modifier is down.

@@ -786,9 +786,10 @@ impl App {
             footer(30.0, 330.0, &format!("Staying quiet in {}.", app_label(app)), Align::Left, theme.secondary);
         }
         if self.settings.get(Flag::Shortcut) && self.shortcut_ready {
-            pen.outline(rect(540.0, 519.0, 72.0, 20.0), 5.0, theme.line, 1.0);
-            footer(400.0, 134.0, "Press", Align::Right, theme.secondary);
-            footer(540.0, 72.0, if keys::MAC { "⌥⇧K" } else { "Alt+Shift+K" }, Align::Center, theme.ink);
+            let (left, text) = if keys::MAC { (574.0, "⌥⇧K") } else { (540.0, "Alt+Shift+K") };
+            pen.outline(rect(left, 519.0, 612.0 - left, 20.0), 5.0, theme.line, 1.0);
+            footer(400.0, left - 406.0, "Press", Align::Right, theme.secondary);
+            footer(left, 612.0 - left, text, Align::Center, theme.ink);
             footer(612.0, 138.0, "to turn sounds on or off", Align::Right, theme.secondary);
         }
         for item in self.items_of(view).iter().filter(|item| item.area.y > deck.y && near(item.id, item.area, area)) {

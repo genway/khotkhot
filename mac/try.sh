@@ -45,18 +45,36 @@ swiftc -O -o /tmp/windows /tmp/windows.swift 2>&1 | grep error; swiftc -O -o /tm
 read -r _ X Y W H <<< "$(/tmp/windows $id | awk '$4==780' | head -1)"
 echo "window at $X,$Y of ${W}x$H"
 check "the window has its size" $([ "${W:-0}" = 780 ] && [ "${H:-0}" = 590 ] && echo 1 || echo 0)
+seconds() { ps -o time= -p $id | awk -F: '{print $1 * 60 + $2}'; }
+rests() {
+  sleep 1.5; local from=$(seconds); sleep 4; local to=$(seconds)
+  check "it rests $1: from $from to $to seconds of work" $(echo "$from $to" | awk '{print ($2 - $1 <= 0.15)}')
+}
+rests "at first"
 click() { /tmp/act click "$1" "$2"; sleep "${3:-1}"; }
 click $((X + 645)) $((Y + 68)); picture 2-settings
 page() { click $((X + 110)) $((Y + 131 + 36 * $1)); }
 page 1; click $((X + 720)) $((Y + 140)) 1.5; picture 3-strokes
 /tmp/act key 40; sleep 0.3; picture 4-key
+rests "with keys on the screen"
 page 2; click $((X + 720)) $((Y + 140)); picture 5-pointer
 for n in 3 4 5 7 8; do page $n; picture 6-page$n; done
+# The menu, from its icon.
+read -r _ MX MY MW MH <<< "$(/tmp/windows $id | awk '$1==25' | head -1)"
+/tmp/act right $((MX + MW / 2)) $((MY + MH / 2)); sleep 1; picture 8-menu; /tmp/windows $id
+/tmp/act key 53; sleep 0.6
+# Shift, Command and K are only shown.
+/tmp/act key 40 1179648; sleep 0.3; picture 9-shortcut
 # Option, Shift and K pause.
 /tmp/act key 40 655360; sleep 1; picture 7-paused
 grep -o '"Paused": [01]' "$HOME/Library/Application Support/khotkhot/settings.json"
 check "the shortcut pauses" $(grep -c '"Paused": 1' "$HOME/Library/Application Support/khotkhot/settings.json")
 /tmp/windows $id
+rests "while paused"
+click $((X + 757)) $((Y + 16))
+check "closing hides the window" $([ -z "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
+open "$app"; sleep 1.5
+check "opening it again brings it back" $([ -n "$(/tmp/windows $id | awk '$4==780')" ] && echo 1 || echo 0)
 kill -0 $id 2>/dev/null; check "it still runs" $((! $?))
 ps -o rss=,time= -p $id | awk '{print "memory: " int($1/1024) " MB, processor time: " $2}'
 kill $id; cat "$out/app.log"
