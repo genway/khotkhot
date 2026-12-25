@@ -993,6 +993,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 close();
                 return LRESULT(0);
             }
+            #[cfg(windows)]
             WM_GETOBJECT => {
                 let answer = with(|app| {
                     app.lend(|app, menu| {

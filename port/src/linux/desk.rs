@@ -164,8 +164,10 @@ pub fn ask_files(title: &str, about: &str, types: &[&str]) -> Vec<PathBuf> {
     // Names may be in capitals too, and 0 stands for a pattern.
     let any = |kind: &str| kind.chars().map(|c| format!("[{}{}]", c, c.to_ascii_uppercase())).collect::<String>();
     let patterns: Vec<(u32, String)> = types.iter().map(|kind| (0, format!("*.{}", any(kind)))).collect();
-    let options = [("multiple", Value::from(true)), ("filters", Value::from(vec![(about.to_owned(), patterns)]))].into();
-    let answer = ask_portal("org.freedesktop.portal.FileChooser", "OpenFile", Some(title), options);
+    let options: HashMap<&str, Value<'static>> = [("multiple", Value::from(true)), ("filters", Value::from(vec![(about.to_owned(), patterns)]))].into();
+    let title = title.to_owned();
+    let ask = move || ask_portal("org.freedesktop.portal.FileChooser", "OpenFile", Some(&title), options);
+    let answer = crate::wait_for(ask).flatten();
     let files = answer.and_then(|mut answer| Vec::<String>::try_from(answer.remove("uris")?).ok()).unwrap_or_default();
     files.iter().filter_map(|file| Some(PathBuf::from(decode(file.strip_prefix("file://")?)))).collect()
 }
@@ -308,7 +310,7 @@ fn follow_focus() -> Option<()> {
         if gained == 0 {
             continue;
         }
-        let role = bus.call_method(Some(sender), path, Some("org.a11y.atspi.Accessible"), "GetRole", &());
+        let role = bus.call_method(Some(sender.as_str()), path, Some("org.a11y.atspi.Accessible"), "GetRole", &());
         let role: Option<u32> = role.ok().and_then(|role| role.body().deserialize().ok());
         // The number for fields that hide what is typed.
         IN_PASSWORD.store(role == Some(40), Relaxed);

@@ -10,9 +10,6 @@ use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io, thread};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 /// Sent to the window when `state` changes.
@@ -20,15 +17,17 @@ pub const CHANGED: u32 = WM_APP + 13;
 /// How often automatic updates look at the time, in milliseconds.
 pub const TICK: u32 = 60_000;
 /// The user is away after this time without the keyboard and the mouse, in milliseconds.
+#[cfg(windows)]
 const AWAY: u32 = 120_000;
 
 const LATEST: &str = "https://api.github.com/repos/genway/khotkhot/releases/latest";
 const FILES: &str = "https://github.com/genway/khotkhot/releases/download";
 pub const PAGE: &str = "https://github.com/genway/khotkhot/releases/latest";
-const NAME: &str = if cfg!(target_arch = "aarch64") { "KhotKhot-arm64.exe" } else { "KhotKhot.exe" };
+const NAME: &str = if cfg!(all(windows, target_arch = "aarch64")) { "KhotKhot-arm64.exe" } else { "KhotKhot.exe" };
 
 /// This copy has sounds from `sounds/private`. The release does not have them, so it must not replace this copy.
-pub const OWN: bool = option_env!("KHOTKHOT_OWN").is_some();
+/// Neither does it replace what the package manager of a Linux system or the user of a Mac has put in its place.
+pub const OWN: bool = cfg!(unix) || option_env!("KHOTKHOT_OWN").is_some();
 
 pub const OFFLINE: &str = "GitHub did not answer. Check your connection.";
 pub const BROKEN: &str = "The download was not complete. Please try again.";
@@ -154,9 +153,18 @@ pub fn restart() {
     }
 }
 
+#[cfg(windows)]
 pub fn is_away() -> bool {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     unsafe { GetLastInputInfo(&mut last).as_bool() && GetTickCount().wrapping_sub(last.dwTime) >= AWAY }
+}
+
+/// Only matters for a copy that replaces itself.
+#[cfg(unix)]
+pub fn is_away() -> bool {
+    false
 }
 
 /// Reads GitHub's answer. Only a version made of three numbers becomes part of an address.
@@ -179,7 +187,14 @@ fn is_newer(version: &str, than: &str) -> bool {
     numbers(version) > numbers(than)
 }
 
+#[cfg(unix)]
+fn sha256(_: &[u8]) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
 fn sha256(bytes: &[u8]) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
     let mut hash = [0; 32];
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut hash) }.ok().ok()?;
     Some(hash.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -192,6 +207,7 @@ mod tests {
     #[test]
     fn only_whole_and_newer_releases_count() {
         let digest = "BA7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        #[cfg(windows)]
         assert_eq!(sha256(b"abc").unwrap(), digest.to_lowercase());
         let answer = |tag: &str, name: &str, digest: &str| {
             read(format!(r#"{{"tag_name":"{tag}","assets":[{{"name":"LICENSES.txt"}},{{"name":"{name}","size":7,"digest":"{digest}"}}]}}"#).as_bytes())

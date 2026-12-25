@@ -588,6 +588,20 @@ pub enum Choice {
     Quit,
 }
 
+/// The shortcuts that are in use: a number for each, and its key.
+static SHORTCUTS: Mutex<Vec<(usize, u16)>> = Mutex::new(Vec::new());
+
+fn shortcut(id: usize, scan: u16, on: bool) {
+    let mut list = SHORTCUTS.lock().unwrap_or_else(|broken| broken.into_inner());
+    list.retain(|(other, _)| *other != id);
+    list.extend(on.then_some((id, scan)));
+}
+
+fn shortcut_of(scan: u16) -> Option<usize> {
+    let list = SHORTCUTS.lock().unwrap_or_else(|broken| broken.into_inner());
+    list.iter().find(|(_, key)| *key == scan).map(|(id, _)| *id)
+}
+
 /// Handles messages until an answer from another thread is here. None when that thread has ended without one.
 pub fn wait_for<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (sender, answer) = std::sync::mpsc::channel();

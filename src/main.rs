@@ -1,15 +1,22 @@
 //! Plays mechanical keyboard sounds for every key typed in Windows.
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+// The same window code runs everywhere. On Linux and the Mac, this stands in for Windows.
+#[cfg(unix)]
+extern crate port as windows;
 
 mod access;
 mod corners;
 mod cursor;
 mod dials;
 mod draw;
+#[cfg_attr(unix, path = "unix/front.rs")]
 mod front;
+#[cfg_attr(unix, path = "unix/hook.rs")]
 mod hook;
 mod keys;
+#[cfg_attr(unix, path = "unix/layer.rs")]
 mod layer;
 mod library;
 mod mechvibes;
@@ -264,6 +271,10 @@ impl App {
 
     /// Why the extras keep the app quiet now, for the page of keys.
     fn hush(&self) -> Option<&'static str> {
+        #[cfg(unix)]
+        if let Some(trouble) = hook::trouble() {
+            return Some(trouble);
+        }
         let reason = |flag, reason| self.settings.get(flag) && watch::found(reason);
         if reason(Flag::Calls, watch::CALL) {
             Some("Quiet, because an app is using the microphone.")
@@ -826,6 +837,9 @@ impl App {
             Id::Turn(dial) => {
                 self.set_dial(dial, !self.settings.dials.on(dial) as u32);
                 self.settings.save();
+                if dial == Dial::Shown {
+                    self.tray(Tray::Changed);
+                }
                 if !matches!(dial, Dial::Shown | Dial::Panel | Dial::Cursor | Dial::Everywhere) {
                     self.replay(dial);
                 }
@@ -1413,6 +1427,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                     app.refresh();
                 });
             }
+            #[cfg(windows)]
             WM_GETOBJECT => {
                 let answer = with(|app| {
                     let mut tree = access::Ready(Some(access::tree(app, app.scale() as f64)));
@@ -1479,6 +1494,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                     with(|app| app.imported(files.len(), &added));
                 }
             }
+            #[cfg(unix)]
+            TRAY if wparam.0 != 0 => shell::chosen(wparam.0),
             TRAY => match lparam.0 as u32 {
                 WM_LBUTTONUP => open(window),
                 WM_RBUTTONUP => menu::show(),

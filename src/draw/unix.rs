@@ -67,8 +67,10 @@ impl Letters {
                 (glyph.cache_key, glyph.x, glyph.y)
             }));
         }
+        // Text that grows while it moves has many sizes.
         if self.lines.len() > 2000 {
             self.lines.clear();
+            self.shapes = SwashCache::new();
         }
         let line = Rc::new(line);
         self.lines.insert(key, line.clone());
@@ -192,9 +194,9 @@ impl Canvas {
         let whole = Area { left: 0.0, top: 0.0, right: picture.width() as f32, bottom: picture.height() as f32 };
         let area = Area {
             left: area.x * self.scale,
-            top: (area.y + if self.window.is_some() { top } else { 0.0 }) * self.scale,
+            top: (area.y + top) * self.scale,
             right: (area.x + area.w) * self.scale,
-            bottom: (area.y + area.h + if self.window.is_some() { top } else { 0.0 }) * self.scale,
+            bottom: (area.y + area.h + top) * self.scale,
         };
         let area = area.whole().meet(whole);
         if area.is_empty() {
@@ -354,7 +356,7 @@ impl Pen<'_> {
     /// Draws a whole page moved, and at a share of full strength. The first call for a `key` takes a picture
     /// and the next ones reuse it. `back` is the color behind a solid page.
     pub fn picture(&self, key: (u32, bool), back: Option<u32>, strength: f32, by: (f32, f32), draw: impl FnOnce(&Pen)) {
-        let (left, top, zoom) = self.origin.get();
+        let zoom = self.origin.get().2;
         let mut pictures = self.canvas.pictures.borrow_mut();
         if !pictures.iter().any(|(taken, _)| *taken == key) {
             pictures.retain(|(taken, _)| taken.0 == key.0);
@@ -370,9 +372,8 @@ impl Pen<'_> {
             pictures.push((key, pen.target.into_inner()));
         }
         if let Some((_, picture)) = pictures.iter().find(|(taken, _)| *taken == key) {
-            // A picture has the whole surface, with the origin where it was.
-            let still = (0.0, self.canvas_top());
-            self.stamp(picture, (left + by.0 * zoom - still.0, top + by.1 * zoom - still.1), strength);
+            // It has the whole surface, with the origin where it was.
+            self.stamp(picture, (by.0 * zoom, by.1 * zoom), strength);
         }
     }
 

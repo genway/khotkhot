@@ -118,6 +118,13 @@ pub fn create() -> Result<HWND> {
     unsafe { CreateWindowExW(style, w!("Static"), None, WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, None, None, GetModuleHandleW(None)?, None) }
 }
 
+/// Where the mouse is. None while a program hides it.
+pub fn pointer() -> Option<(i32, i32)> {
+    let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+    let shown = unsafe { GetCursorInfo(&mut info) }.is_ok() && info.flags.0 & CURSOR_SHOWING.0 != 0;
+    shown.then_some((info.ptScreenPos.x, info.ptScreenPos.y))
+}
+
 /// Shows a square picture in a window from `create`.
 pub fn show(window: HWND, place: POINT, size: i32, pixels: &[u32]) -> Result<()> {
     unsafe {

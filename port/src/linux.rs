@@ -414,7 +414,8 @@ pub fn front() -> Option<(String, bool)> {
 
 /// Asks for a key together with Alt and Shift, or gives it back. Returns whether it was free. With Wayland, `hear` has
 /// to notice it instead.
-pub fn grab(scan: u16, on: bool) -> bool {
+pub fn grab(id: usize, scan: u16, on: bool) -> bool {
+    crate::shortcut(id, scan, on);
     let Some(code) = hear::code(scan).filter(|_| !is_wayland()) else { return on };
     with(|server| {
         let mut free = true;
@@ -474,6 +475,30 @@ pub fn typed(scan: u16, shift: bool) -> Option<String> {
     let above = sign(start + 1).and_then(|sign| xkeysym::Keysym::new(sign).key_char());
     let sign = if shift != caps { above.unwrap_or(plain) } else { plain };
     (!sign.is_control() && !sign.is_whitespace()).then(|| sign.to_string())
+}
+
+/// Folders of the user: for data, for settings, and for things that last until the computer is turned off.
+fn folder(name: &str, usual: &str) -> std::path::PathBuf {
+    let home = || std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(usual);
+    std::env::var_os(name).filter(|value| !value.is_empty()).map_or_else(home, Into::into)
+}
+
+pub fn data() -> std::path::PathBuf {
+    folder("XDG_DATA_HOME", ".local/share")
+}
+
+pub fn settings() -> std::path::PathBuf {
+    folder("XDG_CONFIG_HOME", ".config")
+}
+
+pub fn runtime() -> std::path::PathBuf {
+    let place = folder("XDG_RUNTIME_DIR", ".cache");
+    // The sandbox shares only this one between two copies.
+    std::env::var_os("FLATPAK_ID").map_or(place.clone(), |id| place.join("app").join(id))
+}
+
+pub fn animations() -> bool {
+    true
 }
 
 fn bell() -> &'static [RawFd; 2] {
@@ -585,8 +610,9 @@ fn answer(event: Event) {
         }
         // A shortcut from `grab`, with its scan code.
         Event::KeyPress(event) => {
-            let window = crate::MAIN.get();
-            let _ = unsafe { PostMessageW(window, WM_HOTKEY, WPARAM(hear::scan(event.detail as u16 - 8) as usize), LPARAM(0)) };
+            if let Some(id) = crate::shortcut_of(hear::scan(event.detail as u16 - 8)) {
+                let _ = unsafe { PostMessageW(crate::MAIN.get(), WM_HOTKEY, WPARAM(id), LPARAM(0)) };
+            }
         }
         Event::FocusIn(event) | Event::FocusOut(event) => {
             // Shortcuts of other programs take the keyboard for a moment.
