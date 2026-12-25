@@ -398,31 +398,41 @@ const SCREEN: Rect = rect(334.0, 178.0, 288.0, 162.0);
 /// The pages of sounds after all types.
 pub const FAVORITES: usize = KINDS.len();
 pub const ALL: usize = KINDS.len() + 1;
-/// Below the switches of the extras.
-const CLEAN: Rect = rect(206.0, 318.0, 544.0, 56.0);
+/// Below the four switches of its page.
+const QUIET_LIST: Rect = rect(206.0, 296.0, 544.0, 56.0);
+const BROOM: &str = "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15";
 const STAR: &str = "M8,1.5 L9.9,5.6 14.4,6.2 11.1,9.3 12,13.8 8,11.6 4,13.8 4.9,9.3 1.6,6.2 6.1,5.6 Z";
 /// The parts of the settings, each with its icon.
-pub const TABS: [(&str, &str); 10] = [
-    ("Sound", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+pub const TABS: [(&str, &str); 9] = [
+    ("Effects", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+    ("Quiet", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
     ("Keystrokes", "M2,7 Q2,5 4,5 H16 Q18,5 18,7 V13 Q18,15 16,15 H4 Q2,15 2,13 Z M5,8.2 H7 M9,8.2 H11 M13,8.2 H15 M6,11.8 H14"),
     ("Mouse", "M4,3 L16,9 10.8,10.8 9,16 Z M12.5,12.5 L16.5,16.5"),
     ("Look", "M3,4 H17 V16 H3 Z M3,10 H17 M10,10 V16"),
     ("Theme", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
-    ("App", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
-    ("Extras", "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15"),
-    ("Quiet apps", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
-    ("Screen", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
+    ("Corners", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
+    ("General", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
     ("About", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,9 V14 M10,6 V6.8"),
 ];
-pub const STROKES: usize = 1;
-pub const POINTER: usize = 2;
-pub const LOOK: usize = 3;
-pub const APPEARANCE: usize = 4;
-const APP: usize = 5;
-const EXTRAS: usize = 6;
-const QUIET_APPS: usize = 7;
-const SCREENS: usize = 8;
-pub const ABOUT: usize = 9;
+/// What the pages are about, each with the first of its pages.
+const GROUPS: [(&str, usize); 4] = [("Sound", EFFECTS), ("On the screen", STROKES), ("Appearance", LOOK), ("App", APP)];
+const EFFECTS: usize = 0;
+const QUIET_APPS: usize = 1;
+pub const STROKES: usize = 2;
+pub const POINTER: usize = 3;
+pub const LOOK: usize = 4;
+pub const APPEARANCE: usize = 5;
+const SCREENS: usize = 6;
+const APP: usize = 7;
+pub const ABOUT: usize = 8;
+/// The switches of the pages, in cards with a title.
+const SWITCHES: [(usize, &str, &[Flag]); 5] = [
+    (EFFECTS, "Room and stereo", &[Flag::Stereo, Flag::Room, Flag::Follow]),
+    (EFFECTS, "Keys and mouse", &[Flag::Vary, Flag::Release, Flag::Even, Flag::Mouse]),
+    (QUIET_APPS, "", &[Flag::Headphones, Flag::Calls, Flag::Music, Flag::Passwords]),
+    (APP, "Window", &[Flag::Startup, Flag::Minimize, Flag::Close]),
+    (APP, "Keyboard", &[Flag::Shortcut, Flag::Ding]),
+];
 /// The card about the size of the window, and its choices.
 const SIZE: Rect = rect(206.0, 418.0, 544.0, 56.0);
 const SIZE_CHOICES: Rect = rect(434.0, 430.0, 300.0, 32.0);
@@ -449,11 +459,11 @@ const LOGO_PRESSES: [f32; 2] = [0.34, 0.72];
 pub const LOGO_AGAIN: f32 = 0.27 / LOGO_TIME;
 /// Eight rows of sounds, none of them cut off.
 pub const CONTENT: Rect = rect(206.0, 82.0, 544.0, 378.0);
-const TAB: Rect = rect(30.0, 82.0, 160.0, 34.0);
+const TAB: Rect = rect(30.0, 82.0, 160.0, 32.0);
 /// Sounds are in two columns of rows.
 const ROW: Rect = rect(206.0, 82.0, 260.0, 42.0);
 const ROW_STEP: (f32, f32) = (270.0, 48.0);
-const FLAG_HEIGHT: f32 = 56.0;
+const FLAG_HEIGHT: f32 = 50.0;
 /// One for each of `CHOICES`, drawn like those of the tabs.
 const FLAG_ICONS: [&str; CHOICES.len()] = [
     "M5,4.5 Q1,10 5,15.5 M15,4.5 Q19,10 15,15.5 M7.4,10 H8.4 M11.6,10 H12.6",
@@ -504,12 +514,45 @@ pub fn app_label(file: &str) -> String {
 }
 
 /// Six switches fill a page.
-fn flag_area(i: usize) -> Rect {
-    rect(CONTENT.x, CONTENT.y + FLAG_HEIGHT * (i % 6) as f32, CONTENT.w, FLAG_HEIGHT)
+/// A row of a card: an icon, and two lines of text.
+fn draw_row(pen: &Pen, theme: &Theme, area: Rect, icon: &'static str, ink: u32, title: &str, detail: &str) {
+    pen.line(icon, (area.x + 17.0, area.y + area.h / 2.0 - 10.0), 1.0, ink, 1.4);
+    let text = rect(area.x + 50.0, area.y + area.h / 2.0 - 19.0, area.w - 124.0, 19.0);
+    pen.text(title, text, 13.5, 600, Align::Left, theme.ink);
+    pen.text(detail, text.inset(0.0, 19.0, 0.0, -17.0), 12.0, 400, Align::Left, theme.secondary);
+}
+
+/// The cards with switches on a page: their titles, places and switches.
+fn switch_cards(tab: usize) -> Vec<(&'static str, Rect, Vec<Flag>)> {
+    let mut y = CONTENT.y;
+    let mut cards = Vec::new();
+    for (_, title, flags) in SWITCHES.iter().filter(|(page, ..)| *page == tab) {
+        // Only Windows dings at keys that go nowhere.
+        let flags: Vec<Flag> = flags.iter().copied().filter(|&flag| cfg!(windows) || flag != Flag::Ding).collect();
+        y += if title.is_empty() { 0.0 } else { 28.0 };
+        let area = rect(CONTENT.x, y, CONTENT.w, FLAG_HEIGHT * flags.len() as f32);
+        y += area.h + 14.0;
+        cards.push((*title, area, flags));
+    }
+    if let Some((_, area, _)) = cards.last_mut().filter(|_| tab == APP) {
+        // Cleaning the keyboard is the last row.
+        area.h += FLAG_HEIGHT;
+    }
+    cards
+}
+
+fn flag_area(card: Rect, row: usize) -> Rect {
+    rect(card.x, card.y + FLAG_HEIGHT * row as f32, card.w, FLAG_HEIGHT)
+}
+
+/// The last row of the page about the app.
+fn clean_area() -> Rect {
+    switch_cards(APP).last().map_or(CONTENT, |(_, card, flags)| flag_area(*card, flags.len()))
 }
 
 fn tab_area(i: usize) -> Rect {
-    rect(TAB.x, TAB.y + (TAB.h + 2.0) * i as f32, TAB.w, TAB.h)
+    let groups = GROUPS.iter().filter(|(_, first)| *first <= i).count() as f32;
+    rect(TAB.x, TAB.y + (TAB.h + 1.0) * i as f32 + 34.0 * groups - 10.0, TAB.w, TAB.h)
 }
 
 /// The types of sound are closer together, because there are more of them.
@@ -534,17 +577,10 @@ impl App {
         ];
         if view == View::Settings {
             items.extend(TABS.iter().enumerate().map(|(i, (name, _))| item(Id::Tab(i), tab_area(i), Kind::Tab(i == self.tab), name)));
-            let flags = match self.tab {
-                0 => 0..6,
-                STROKES | POINTER | LOOK | APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
-                EXTRAS => 12..CHOICES.len(),
-                _ => 6..12,
-            };
-            // Only Windows dings at keys that go nowhere.
-            let shown = flags.clone().filter(|&i| cfg!(windows) || CHOICES[i].flag != Flag::Ding);
-            for (n, i) in shown.enumerate() {
-                let choice = &CHOICES[i];
-                items.push(item(Id::Flag(choice.flag), flag_area(flags.start + n), Kind::Switch(self.settings.get(choice.flag)), choice.title));
+            for (_, card, flags) in switch_cards(self.tab) {
+                for (row, flag) in flags.into_iter().enumerate() {
+                    items.push(item(Id::Flag(flag), flag_area(card, row), Kind::Switch(self.settings.get(flag)), CHOICES[flag as usize].title));
+                }
             }
             items.extend(self.stage_items());
             if self.tab == LOOK {
@@ -577,9 +613,9 @@ impl App {
                     items.push(item(Id::Transparency, rect(508.0, 440.0, 226.0, 36.0), Kind::Button, "Open Windows color settings"));
                 }
             }
-            if self.tab == EXTRAS {
+            if self.tab == APP {
                 let label = if hook::locked() > 0 { "Unlock the keys" } else { "Lock the keys" };
-                items.push(item(Id::Clean, rect(594.0, CLEAN.y + 10.0, 140.0, 36.0), Kind::Button, label));
+                items.push(item(Id::Clean, rect(604.0, clean_area().y + 9.0, 130.0, 32.0), Kind::Button, label));
             }
             if self.tab == SCREENS {
                 items.push(item(Id::Corners, CORNERS, Kind::Slider(self.settings.corners, 0, LARGEST), "Rounded screen corners"));
@@ -595,10 +631,10 @@ impl App {
             if self.tab == QUIET_APPS {
                 if let Some(app) = self.quiet_candidate() {
                     let label = format!("Stay quiet in {}", app_label(app));
-                    items.push(item(Id::Quiet, rect(514.0, 96.0, 220.0, 36.0), Kind::Button, &label));
+                    items.push(item(Id::Quiet, rect(514.0, QUIET_LIST.y + 10.0, 220.0, 36.0), Kind::Button, &label));
                 }
                 for (i, app) in self.settings.quiet.iter().enumerate() {
-                    let area = rect(CONTENT.x, 158.0 + 44.0 * i as f32, CONTENT.w, 38.0);
+                    let area = rect(CONTENT.x + 277.0 * (i % 2) as f32, QUIET_LIST.y + 66.0 + 42.0 * (i / 2) as f32, 267.0, 36.0);
                     items.push(item(Id::Unquiet(i), area, Kind::Button, &format!("Play in {} again", app_label(app))));
                 }
             }
@@ -896,6 +932,10 @@ impl App {
                 self.draw_sounds(pen, theme, &items, area);
             }
             View::Settings => {
+                for (name, first) in GROUPS {
+                    let area = tab_area(first);
+                    pen.text(name, rect(area.x + 12.0, area.y - 24.0, area.w - 12.0, 20.0), 11.5, 600, Align::Left, theme.secondary);
+                }
                 draw(|id| matches!(id, Id::Tab(_)));
                 self.arriving(pen, |pen| {
                     self.draw_settings(pen, theme, area);
@@ -965,6 +1005,13 @@ impl App {
             pen.text(title, text, 13.5, 600, Align::Left, theme.ink);
             pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
         };
+        for (title, card, _) in switch_cards(self.tab) {
+            pen.text(title, rect(card.x, card.y - 28.0, 300.0, 22.0), 14.0, 700, Align::Left, theme.ink);
+            self.card(pen, card, 12.0);
+            for row in 1..(card.h / FLAG_HEIGHT) as usize {
+                pen.fill(rect(card.x + 50.0, flag_area(card, row).y, card.w - 66.0, 1.0), 0.0, Fill::Color(theme.line));
+            }
+        }
         match self.tab {
             STROKES | POINTER => self.draw_stage(pen, theme, part),
             LOOK => {
@@ -996,10 +1043,10 @@ impl App {
                     QUIET_LIMIT => "The list is full. Click an app to remove it.",
                     _ => "KhotKhot is silent while one of these is in front",
                 };
-                titled(rect(CONTENT.x, CONTENT.y, CONTENT.w, 64.0), 290.0, "Quiet apps", detail);
+                titled(QUIET_LIST, 290.0, "Quiet apps", detail);
                 if self.settings.quiet.is_empty() {
                     let text = "No quiet apps yet. Use an app, then come back here to add it.";
-                    pen.text(text, rect(CONTENT.x, 160.0, CONTENT.w, 60.0), 13.0, 400, Align::Center, theme.secondary);
+                    pen.text(text, rect(CONTENT.x, QUIET_LIST.y + 70.0, CONTENT.w, 40.0), 13.0, 400, Align::Center, theme.secondary);
                 }
             }
             SCREENS => {
@@ -1040,21 +1087,14 @@ impl App {
                 pen.text(detail, rect(222.0, 344.0, 288.0, 20.0), 12.0, 400, Align::Left, theme.secondary);
                 self.draw_segments(pen, theme, MODES, Id::Updates(false), (self.settings.updates as u32, 2));
             }
-            _ => {
-                let mut rows = if cfg!(unix) && self.tab == APP { 5 } else { 6 };
-                if self.tab == EXTRAS {
-                    rows = 4;
-                    let detail = match hook::locked() {
-                        0 => "Holds back every key for a minute while you wipe".into(),
-                        left => format!("Keys come back in {left} s, or when you click Unlock"),
-                    };
-                    titled(CLEAN, 360.0, "Clean the keyboard", &detail);
-                }
-                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, FLAG_HEIGHT * rows as f32), 12.0);
-                for i in 1..rows {
-                    pen.fill(rect(CONTENT.x + 50.0, flag_area(i).y, CONTENT.w - 66.0, 1.0), 0.0, Fill::Color(theme.line));
-                }
-            }
+            _ => {}
+        }
+        if self.tab == APP {
+            let detail = match hook::locked() {
+                0 => "Holds back every key for a minute while you wipe".into(),
+                left => format!("Keys come back in {left} s, or when you click Unlock"),
+            };
+            draw_row(pen, theme, clean_area(), BROOM, theme.secondary, "Clean the keyboard", &detail);
         }
     }
 
@@ -1112,15 +1152,12 @@ impl App {
                 pen.text("Stereo", area.inset(22.0, 0.0, -4.0, 0.0), 13.0, 400, Align::Left, theme.secondary);
             }
             (Id::Flag(flag), Kind::Switch(on)) => {
-                pen.fill(area.inset(6.0, 5.0, 6.0, 4.0), 8.0, Fill::Color(theme.line & 0xffffff00 | (hover * 80.0) as u32));
+                pen.fill(area.inset(5.0, 5.0, 5.0, 4.0), 8.0, Fill::Color(theme.line & 0xffffff00 | (hover * 80.0) as u32));
                 let ink = mix(theme.secondary, theme.ink, (toggle(on) * 256.0) as u32);
-                pen.line(FLAG_ICONS[flag as usize], (area.x + 17.0, area.y + area.h / 2.0 - 10.0), 1.0, ink, 1.4);
-                let text = rect(area.x + 50.0, area.y + 9.0, area.w - 124.0, 19.0);
                 let taken = flag == Flag::Shortcut && on && !self.shortcut_ready;
                 let detail = if taken { "Another app already uses this shortcut" } else { CHOICES[flag as usize].detail };
-                pen.text(&item.label, text, 13.5, 600, Align::Left, theme.ink);
-                pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
-                draw_switch(pen, theme, rect(area.x + area.w - 60.0, area.y + 16.0, 44.0, 24.0), toggle(on), false);
+                draw_row(pen, theme, area, FLAG_ICONS[flag as usize], ink, &item.label, detail);
+                draw_switch(pen, theme, rect(area.x + area.w - 60.0, area.y + area.h / 2.0 - 12.0, 44.0, 24.0), toggle(on), false);
             }
             (Id::Kind(_) | Id::Tab(_), Kind::Tab(on)) => {
                 let lit = toggle(on);
@@ -1340,7 +1377,7 @@ impl App {
                 pen.outline(area, 9.0, theme.hover_edge & 0xffffff00 | (hover * 255.0) as u32, 1.0);
                 pen.text(&app_label(&self.settings.quiet[i]), area.inset(16.0, 0.0, 110.0, 1.0), 13.0, 600, Align::Left, theme.ink);
                 pen.text("Remove", area.inset(area.w - 110.0, 0.0, 38.0, 1.0), 12.0, 400, Align::Right, ink);
-                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w - 26.0, area.y + 15.0), 1.0, ink, 1.4);
+                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w - 26.0, area.y + area.h / 2.0 - 4.0), 1.0, ink, 1.4);
             }
             (Id::Key(scan), _) => {
                 // The website's timing, with a slower return.

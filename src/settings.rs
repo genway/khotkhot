@@ -45,7 +45,7 @@ const fn choice(flag: Flag, key: &'static str, default: bool, title: &'static st
     Choice { flag, key, default, title, detail }
 }
 
-/// In the order of `Flag`. The settings page shows six under Sound, six under App and the rest under Extras.
+/// In the order of `Flag`. `SWITCHES` says where the settings show them.
 #[rustfmt::skip]
 pub const CHOICES: [Choice; 16] = [
     choice(Flag::Stereo, "Stereo", true, "Stereo", "Wide sound that fills both speakers"),

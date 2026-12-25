@@ -1933,6 +1933,7 @@ mod tests {
         // The page about keys on the screen has parts of its own.
         let parts = (1..5).map(|part| (View::Settings, ui::STROKES + part * 100)).chain([(View::Settings, ui::POINTER + 100)]);
         let looks = (0..ui::LOOKS.len() * 4).map(|both| (View::Keys, both / 4 + both % 4 * 100));
+        let mut switches = Vec::new();
         for (view, page) in looks.chain(pages).chain(parts) {
             (app.view, app.offset, app.part) = (view, 0.0, page as u32 / 100);
             if view == View::Keys {
@@ -1941,6 +1942,9 @@ mod tests {
             let page = page % 100;
             if view == View::Sounds { app.kind = page } else { app.tab = page }
             let items = app.items();
+            if view == View::Settings {
+                switches.extend(items.iter().filter(|item| matches!(item.id, Id::Flag(_))).map(|item| item.id.code()));
+            }
             // Everything has its own number for screen readers.
             let codes: HashSet<u64> = items.iter().map(|item| item.id.code()).collect();
             assert_eq!(codes.len(), items.len());
@@ -1954,6 +1958,8 @@ mod tests {
                 assert!(other.is_none(), "{:?} {:?}", item.id, other.map(|other| other.id));
             }
         }
+        // Every switch is on one page only.
+        assert_eq!((switches.len(), switches.iter().collect::<HashSet<_>>().len()), (CHOICES.len(), CHOICES.len()));
     }
 
     #[test]
