@@ -1,0 +1,167 @@
+name: Build
+
+on:
+  push:
+    branches: [ports]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows-arm:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only windows)') }}
+    runs-on: windows-11-arm
+    env:
+      # No Visual C++ files are needed beside the program.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test
+      - run: cargo build --release
+      - name: Start it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/release/khotkhot.exe out/KhotKhot-arm64.exe
+          $app = Start-Process out/KhotKhot-arm64.exe -PassThru
+          Start-Sleep 6
+          # The picture of the window itself, because the setup of Windows covers the screen of these machines.
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Namespace Win -Name Api -MemberDefinition '
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr target, uint how);'
+          $picture = New-Object Drawing.Bitmap 936, 708
+          $pen = [Drawing.Graphics]::FromImage($picture)
+          $drawn = [Win.Api]::PrintWindow([Win.Api]::FindWindow([NullString]::Value, "KhotKhot"), $pen.GetHdc(), 2)
+          $pen.ReleaseHdc()
+          $picture.Save("$pwd/out/window.png")
+          "Picture taken: $drawn"
+          $app.Refresh()
+          if ($app.HasExited) { throw "It ended with $($app.ExitCode)" }
+          Stop-Process $app
+          Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-arm64
+          path: out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-windows-arm64
+          path: |
+            out/*.png
+            out/*.txt
+            out/*.log
+
+  linux:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only linux)') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: ubuntu-22.04, name: x64 }
+          - { machine: ubuntu-22.04-arm, name: arm64 }
+    runs-on: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb openbox picom xdotool rpm flatpak strace x11-utils x11-xserver-utils xterm imagemagick dbus-x11 pulseaudio pulseaudio-utils python3-evdev fonts-noto-core
+      - run: xvfb-run -a cargo test --workspace
+      - if: always()
+        run: cargo build --release
+      - if: always()
+        run: linux/try.sh target/release/khotkhot out
+      - if: always()
+        # Helpers of the desktop that stay behind would keep this open, so they get a file to write to.
+        run: |
+          timeout 60 xvfb-run -a dbus-run-session linux/try-wayland.sh target/release/khotkhot out > out/try-wayland.txt 2>&1 < /dev/null && done=0 || done=$?
+          cat out/try-wayland.txt
+          exit $done
+      - if: always()
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08
+          linux/bundle.sh out flatpak
+          timeout 90 xvfb-run -a dbus-run-session linux/try-flatpak.sh out/*.flatpak out > out/try-flatpak.txt 2>&1 < /dev/null && done=0 || done=$?
+          cat out/try-flatpak.txt
+          exit $done
+      - if: always()
+        run: |
+          sudo apt-get install -qy --no-install-recommends ./out/*.deb
+          test "$(command -v khotkhot)" = /usr/bin/khotkhot
+          rpm -qp --requires --recommends out/*.rpm
+          rpm -qpl out/*.rpm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ matrix.name }}
+          path: out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-linux-${{ matrix.name }}
+          path: |
+            out/*.png
+            out/*.txt
+            out/*.log
+
+  mac:
+    if: ${{ !contains(github.event.head_commit.message, '(only ') || contains(github.event.head_commit.message, '(only mac)') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first is for Apple chips, and the second for Intel. Both build for all Macs.
+        machine: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo test --workspace
+      - run: cargo test -p port -- --nocapture
+      - if: always()
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - if: always()
+        run: mac/bundle.sh out
+      - if: always()
+        run: mac/try.sh out/KhotKhot.app out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.machine }}
+          path: out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.machine }}
+          path: |
+            out/*.png
+            out/*.txt
+            out/*.log

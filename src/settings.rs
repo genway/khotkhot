@@ -1,18 +1,16 @@
-//! Saved choices, kept in the registry under the current user.
+//! Saved choices.
 
 use crate::corners;
 use crate::dials::Dials;
-use crate::ui::{THEMES, Theme};
-use std::ffi::c_void;
-use windows::Win32::System::Registry::*;
-use windows::core::{HSTRING, PCWSTR};
+use crate::keys::MAC;
+use crate::ui::{KEYBOARDS, LOOKS, THEMES, Theme};
 
-/// Tests must not touch the user's choices.
-const HOME: &str = if cfg!(test) { r"Software\KhotKhot.Test" } else { r"Software\KhotKhot" };
-/// The app's earlier name.
-const OLD_NAME: &str = "Clackety";
-const STARTUP: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+#[cfg_attr(windows, path = "settings/windows.rs")]
+#[cfg_attr(unix, path = "settings/unix.rs")]
+mod store;
+
+pub use store::{adopt, transparency};
+use store::{HOME, read_number, read_text, write_number, write_text};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Flag {
@@ -47,19 +45,19 @@ const fn choice(flag: Flag, key: &'static str, default: bool, title: &'static st
     Choice { flag, key, default, title, detail }
 }
 
-/// In the order of `Flag`. The settings page shows six under Sound, six under App and the rest under Extras.
+/// In the order of `Flag`. `SWITCHES` says where the settings show them.
 #[rustfmt::skip]
 pub const CHOICES: [Choice; 16] = [
-    choice(Flag::Stereo, "Stereo", true, "Stereo", "Wide sound that fills both speakers"),
-    choice(Flag::Room, "Room", true, "Room sound", "The soft echo of a real desk and room"),
+    choice(Flag::Stereo, "Stereo", false, "Stereo", "Wide sound that fills both speakers"),
+    choice(Flag::Room, "Room", false, "Room sound", "The soft echo of a real desk and room"),
     choice(Flag::Follow, "Follow", true, "Follow key position", "Left keys play left, right keys play right"),
     choice(Flag::Vary, "Vary", false, "Vary every press", "Each press sounds a little different"),
     choice(Flag::Release, "Release", true, "Key release sounds", "The second click when a key comes back up"),
-    choice(Flag::Even, "Even", true, "Even loudness", "Makes all keyboards about equally loud"),
-    choice(Flag::Startup, "", false, "Start with Windows", "Opens quietly in the tray"),
-    choice(Flag::Minimize, "MinimizeToTray", true, "Minimize to the tray", "Leaves the taskbar free"),
-    choice(Flag::Close, "CloseToTray", true, "Keep running when closed", "Quit from the tray icon instead"),
-    choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes the sound"),
+    choice(Flag::Even, "Even", false, "Even loudness", "Makes all keyboards about equally loud"),
+    choice(Flag::Startup, "", false, if cfg!(windows) { "Start with Windows" } else { "Start at sign-in" }, if MAC { "Opens quietly in the menu bar" } else { "Opens quietly in the tray" }),
+    choice(Flag::Minimize, "MinimizeToTray", true, if MAC { "Minimize to the menu bar" } else { "Minimize to the tray" }, if MAC { "Leaves the Dock free" } else { "Leaves the taskbar free" }),
+    choice(Flag::Close, "CloseToTray", true, "Keep running when closed", if MAC { "Quit from the icon in the menu bar instead" } else { "Quit from the tray icon instead" }),
+    choice(Flag::Shortcut, "Shortcut", true, "Keyboard shortcuts", if MAC { "⌥⇧K turns sounds on or off, ⌥⇧ with Page Up or Down changes the sound" } else { "Alt+Shift+K turns sounds on or off, Alt+Shift+PgUp or PgDn changes them" }),
     choice(Flag::Ding, "MuteDing", true, "Mute the Windows error sound", "No ding when there is nowhere to type"),
     choice(Flag::Passwords, "Passwords", false, "Quiet in password fields", "Stays silent while you type a password"),
     choice(Flag::Mouse, "Mouse", false, "Mouse sounds", "Buttons and wheel, from their place on the screen"),
@@ -75,6 +73,12 @@ pub struct Settings {
     pub paused: bool,
     /// 0 follows Windows. The rest count `THEMES` from 1.
     pub theme: u32,
+    /// One of the looks of the page of keys.
+    pub look: u32,
+    /// One of `KEYBOARDS`.
+    pub keyboard: u32,
+    /// The size of the window, in percent.
+    pub size: u32,
     /// What is behind the window's colors: 0 is nothing, then Mica, Mica Alt and Acrylic.
     pub backdrop: u32,
     /// How much of the theme's color covers the backdrop, in percent.
@@ -94,10 +98,21 @@ pub struct Settings {
 /// A thinner tint would make text hard to read.
 pub const LEAST_TINT: u32 = 40;
 
+/// A smaller window, in percent, would be hard to read.
+pub const SMALLEST: u32 = 80;
+
 impl Settings {
     pub fn load() -> Settings {
+        // These were on before version 1.2.0, which saved no look. Whoever used one of those keeps the sound they know.
+        if read_number(HOME, "Volume").is_some() && read_number(HOME, "Look").is_none() {
+            for flag in [Flag::Stereo, Flag::Room, Flag::Even].map(|flag| CHOICES[flag as usize].key) {
+                if read_number(HOME, flag).is_none() {
+                    write_number(HOME, flag, 1);
+                }
+            }
+        }
         let flags = std::array::from_fn(|i| match CHOICES[i].flag {
-            Flag::Startup => read_text(STARTUP, "KhotKhot").is_some_and(|saved| saved == startup_command()),
+            Flag::Startup => store::starts(),
             _ => read_number(HOME, CHOICES[i].key).map_or(CHOICES[i].default, |value| value != 0),
         });
         let list = |name| -> Vec<String> {
@@ -107,12 +122,15 @@ impl Settings {
         Settings {
             flags,
             voice: read_text(HOME, "Voice").unwrap_or(crate::pack::FIRST.into()),
-            volume: read_number(HOME, "Volume").unwrap_or(55).min(200),
+            volume: read_number(HOME, "Volume").unwrap_or(50).min(200),
             paused: read_number(HOME, "Paused").unwrap_or(0) != 0,
             theme: read_number(HOME, "Theme").unwrap_or(0).min(THEMES.len() as u32),
+            keyboard: read_number(HOME, "Keyboard").unwrap_or(1).min(KEYBOARDS.len() as u32 - 1),
+            look: read_number(HOME, "Look").unwrap_or(1).min(LOOKS.len() as u32 - 1),
+            size: read_number(HOME, "Size").unwrap_or(120).clamp(SMALLEST, 300),
             backdrop: read_number(HOME, "Backdrop").unwrap_or(0).min(3),
-            tint: read_number(HOME, "Tint").unwrap_or(70).clamp(LEAST_TINT, 100),
-            corners: read_number(HOME, "Corners").unwrap_or(0).min(corners::LARGEST),
+            tint: read_number(HOME, "Tint").unwrap_or(LEAST_TINT).clamp(LEAST_TINT, 100),
+            corners: read_number(HOME, "Corners").unwrap_or(10).min(corners::LARGEST),
             quiet: list("QuietApps"),
             favorites: list("Favorites"),
             dials: Dials::load(|name| read_number(HOME, name)),
@@ -127,8 +145,7 @@ impl Settings {
     pub fn set(&mut self, flag: Flag, on: bool) {
         self.flags[flag as usize] = on;
         match flag {
-            Flag::Startup if on => write_text(STARTUP, "KhotKhot", &startup_command()),
-            Flag::Startup => remove(STARTUP, "KhotKhot"),
+            Flag::Startup => store::start(on),
             _ => write_number(HOME, CHOICES[flag as usize].key, on as u32),
         }
     }
@@ -139,6 +156,9 @@ impl Settings {
         write_number(HOME, "Volume", self.volume);
         write_number(HOME, "Paused", self.paused as u32);
         write_number(HOME, "Theme", self.theme);
+        write_number(HOME, "Look", self.look);
+        write_number(HOME, "Keyboard", self.keyboard);
+        write_number(HOME, "Size", self.size);
         write_number(HOME, "Backdrop", self.backdrop);
         write_number(HOME, "Tint", self.tint);
         write_number(HOME, "Corners", self.corners);
@@ -149,87 +169,13 @@ impl Settings {
         write_text(HOME, "QuietApps", &self.quiet.join("|"));
     }
 
-    pub fn look(&self) -> &'static Theme {
-        let look = match self.theme {
-            0 => (read_number(PERSONALIZE, "AppsUseLightTheme") == Some(0)) as usize,
+    pub fn colors(&self) -> &'static Theme {
+        let theme = match self.theme {
+            0 => store::is_dark() as usize,
             theme => theme as usize - 1,
         };
-        &THEMES[look].1
+        &THEMES[theme].1
     }
-}
-
-/// On the first start under the new name, brings along the choices that were saved under the old one.
-pub fn adopt() {
-    if copy_choices(&format!(r"Software\{OLD_NAME}"), HOME) && read_text(STARTUP, OLD_NAME).is_some() {
-        // Both apps would start with Windows, and every key would sound twice.
-        remove(STARTUP, OLD_NAME);
-        write_text(STARTUP, "KhotKhot", &startup_command());
-    }
-}
-
-/// Leaves the old choices in place. Returns false, and changes nothing, when there are new ones already.
-fn copy_choices(from: &str, to: &str) -> bool {
-    let (mut home, mut state) = (HKEY::default(), REG_CREATE_KEY_DISPOSITION::default());
-    unsafe {
-        let (path, class, options) = (HSTRING::from(to), PCWSTR::null(), REG_OPTION_NON_VOLATILE);
-        let opened = RegCreateKeyExW(HKEY_CURRENT_USER, &path, 0, class, options, KEY_ALL_ACCESS, None, &mut home, Some(&mut state));
-        let new = opened.is_ok() && state == REG_CREATED_NEW_KEY;
-        if new {
-            let _ = RegCopyTreeW(HKEY_CURRENT_USER, &HSTRING::from(from), home);
-        }
-        let _ = RegCloseKey(home);
-        new
-    }
-}
-
-/// Windows has one switch for every see-through window.
-pub fn transparency() -> bool {
-    read_number(PERSONALIZE, "EnableTransparency") != Some(0)
-}
-
-fn startup_command() -> String {
-    format!("\"{}\" --tray", std::env::current_exe().unwrap_or_default().display())
-}
-
-fn read(path: &str, name: &str, kind: REG_ROUTINE_FLAGS, to: &mut [u8]) -> Option<usize> {
-    let mut size = to.len() as u32;
-    let (path, name) = (HSTRING::from(path), HSTRING::from(name));
-    let data = to.as_mut_ptr() as *mut c_void;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, &path, &name, kind, None, Some(data), Some(&mut size)) }.ok().ok()?;
-    Some(size as usize)
-}
-
-fn read_number(path: &str, name: &str) -> Option<u32> {
-    let mut bytes = [0; 4];
-    read(path, name, RRF_RT_REG_DWORD, &mut bytes)?;
-    Some(u32::from_le_bytes(bytes))
-}
-
-fn read_text(path: &str, name: &str) -> Option<String> {
-    let mut bytes = [0; 4096];
-    let size = read(path, name, RRF_RT_REG_SZ, &mut bytes)?;
-    let units: Vec<u16> = bytes[..size].chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
-    Some(String::from_utf16_lossy(units.strip_suffix(&[0]).unwrap_or(&units)))
-}
-
-fn write(path: &str, name: &str, kind: REG_VALUE_TYPE, bytes: &[u8]) {
-    let (path, name) = (HSTRING::from(path), HSTRING::from(name));
-    let data = Some(bytes.as_ptr() as *const c_void);
-    // A failed save only loses a preference.
-    let _ = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &path, PCWSTR(name.as_ptr()), kind.0, data, bytes.len() as u32) };
-}
-
-fn remove(path: &str, name: &str) {
-    let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(path), &HSTRING::from(name)) };
-}
-
-fn write_number(path: &str, name: &str, value: u32) {
-    write(path, name, REG_DWORD, &value.to_le_bytes());
-}
-
-fn write_text(path: &str, name: &str, value: &str) {
-    let bytes: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-    write(path, name, REG_SZ, &bytes);
 }
 
 #[cfg(test)]
@@ -241,24 +187,5 @@ mod tests {
         for (i, choice) in CHOICES.iter().enumerate() {
             assert_eq!(choice.flag as usize, i);
         }
-    }
-
-    #[test]
-    fn choices_move_to_the_new_name_once() {
-        let (old, new) = (r"Software\KhotKhot.Test.Old", r"Software\KhotKhot.Test.New");
-        let clear = || [old, new].map(|path| unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(path)) });
-        let _ = clear();
-        write_text(old, "Favorites", "topre|rainy-75");
-        write_number(old, "Volume", 44);
-        assert!(copy_choices(old, new));
-        assert_eq!((read_text(new, "Favorites").as_deref(), read_number(new, "Volume")), (Some("topre|rainy-75"), Some(44)));
-        // Later starts keep what changed since, and the old choices stay as they were.
-        write_number(new, "Volume", 80);
-        assert!(!copy_choices(old, new));
-        assert_eq!((read_number(new, "Volume"), read_number(old, "Volume")), (Some(80), Some(44)));
-        let _ = clear();
-        // Someone new to the app has nothing to bring.
-        assert!(copy_choices(old, new) && read_number(new, "Volume").is_none());
-        let _ = clear();
     }
 }

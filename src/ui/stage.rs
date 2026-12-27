@@ -1,7 +1,7 @@
 //! The settings pages for the keys and the mouse on the screen, and what is shown there.
 
 use super::*;
-use crate::corners::screens;
+use crate::layer::screens;
 use crate::cursor;
 use crate::dials::{CURSORS, CUSTOM, Colors, Dials, MOTIONS, PAINTS, PAIRS, SHAPES, SIDES, STYLES, TAPS, from_hue, range, to_hue};
 use crate::front;
@@ -19,7 +19,10 @@ const PREVIEW: Rect = rect(206.0, 146.0, 544.0, 116.0);
 /// The place of `Dial::Accent` in `PAINTS`.
 const PRESSED: usize = 5;
 const PARTS: [&str; 5] = ["Style", "Colors", "Place", "Keys", "Motion"];
-const MOUSE_PARTS: [&str; 2] = ["Highlight", "Cursor"];
+/// Only Windows lets a program change the cursor everywhere.
+const MOUSE_PARTS: &[&str] = if cfg!(windows) { &["Highlight", "Cursor"] } else { &["Highlight"] };
+/// A modifier on a small picture.
+const CORNER: &str = if keys::MAC { "⌘" } else { "Ctrl" };
 /// Where the choices begin.
 const BODY: f32 = 312.0;
 /// The names of the parts of a page.
@@ -63,7 +66,7 @@ pub struct Demo {
 fn script(about: Dial) -> Vec<(u16, bool, u32)> {
     let tap = |name| [(keys::scan(name), true, 120), (keys::scan(name), false, 70)];
     let click = [(MOUSE, true, 220), (MOUSE, false, 160)];
-    let [ctrl, shift] = ["ctrlLeft", "shiftLeft"].map(|name| (keys::scan(name), true, 150));
+    let [ctrl, shift] = [keys::LEAD.0, "shiftLeft"].map(|name| (keys::scan(name), true, 150));
     let up = |key: (u16, bool, u32)| (key.0, false, 30);
     match about {
         Dial::Pointer | Dial::Shape | Dial::Always | Dial::Ripple => click.to_vec(),
@@ -90,9 +93,9 @@ fn script(about: Dial) -> Vec<(u16, bool, u32)> {
 pub fn colors(dials: &Dials, palette: u32, app: &Theme) -> Colors {
     let theme = match palette as usize {
         0 => app,
-        n if n <= THEMES.len() => &THEMES[n - 1].1,
+        n if n <= WORN => &THEMES[n - 1].1,
         n if palette < CUSTOM => {
-            let modifier = PAIRS[n - 1 - THEMES.len()].1;
+            let modifier = PAIRS[n - 1 - WORN].1;
             return Colors {
                 key: 0x3b3b3dff,
                 modifier,
@@ -443,9 +446,11 @@ impl App {
 
     pub(super) fn draw_stage(&self, pen: &Pen, theme: &Theme, part: Rect) {
         let (title, detail) = match self.tab {
-            STROKES if self.settings.get(Flag::Shortcut) => (title(Dial::Shown), "Alt+Shift+V turns this on or off. Hidden in password fields."),
+            STROKES if self.settings.get(Flag::Shortcut) => (title(Dial::Shown), if keys::MAC { "⌥⇧V turns this on or off. Hidden in password fields." } else { "Alt+Shift+V turns this on or off. Hidden in password fields." }),
             STROKES => (title(Dial::Shown), "On the screen, for everyone who watches. Hidden in password fields."),
             POINTER if self.part == 1 => (title(Dial::Cursor), "In all of Windows, until you turn this off or quit KhotKhot"),
+            #[cfg(target_os = "linux")]
+            _ if port::os::is_wayland() => (title(Dial::Pointer), "Wayland hides the mouse over most apps, so this works best with X11"),
             _ => (title(Dial::Pointer), "A shape around the mouse, so that others can follow it"),
         };
         self.card(pen, HEAD, 12.0);
@@ -665,7 +670,7 @@ impl App {
                     _ => pen.line(ARROWS[(side as usize - 1) ^ 1], (x, y), 1.0, color, 1.6),
                 }
             }
-            (Id::Choice(..) | Id::Updates(_), Kind::Radio(on)) => {
+            (Id::Choice(..) | Id::Updates(_) | Id::Size(_), Kind::Radio(on)) => {
                 let lit = toggle(on);
                 light(lit);
                 pen.text(&item.label, area.inset(0.0, 0.0, 0.0, 1.0), 12.5, if on { 600 } else { 400 }, Align::Center, ink(lit.max(hover)));
@@ -714,6 +719,7 @@ impl App {
                     self.set_slider(id, value_at(area, least as f32, most as f32, x));
                 }
             }
+            Id::Volume | Id::Knob => self.set_volume(self.volume_at(id, x, y)),
             _ => self.set_slider(id, slider_at(id, x)),
         }
     }
@@ -987,10 +993,10 @@ impl App {
             }
             let mut showing = dials.clone();
             showing.set(Dial::Only, 0);
-            for (name, down) in [("ctrlLeft", true), ("k", true), ("k", false), ("ctrlLeft", false)] {
+            for (name, down) in [(keys::LEAD.0, true), ("k", true), ("k", false), (keys::LEAD.0, false)] {
                 let key = keys::scan(name);
                 if down {
-                    overlay.strokes.show_again(strokes::sample(key, if name == "k" { "K" } else { "Ctrl" }), &showing, now);
+                    overlay.strokes.show_again(strokes::sample(key, if name == "k" { "K" } else { keys::LEAD.1 }), &showing, now);
                 } else {
                     overlay.strokes.release(key, now);
                 }
@@ -1095,10 +1101,10 @@ fn draw_paint(pen: &Pen, theme: &Theme, look: &Colors, paint: usize, face: Rect,
     let word = |text: &str, area: Rect, size: f32, color| pen.text(text, area.inset(-6.0, -4.0, -6.0, -3.0), size, 600, Align::Center, color);
     match paint {
         0 => word("K", cap(rect(x - 13.0, y - 14.0, 26.0, 23.0), hover * 3.0, look.key), 13.0, look.ink),
-        1 => word("Ctrl", cap(rect(x - 23.0, y - 14.0, 46.0, 23.0), hover * 3.0, look.modifier), 12.5, look.modifier_ink),
+        1 => word(CORNER, cap(rect(x - 23.0, y - 14.0, 46.0, 23.0), hover * 3.0, look.modifier), 12.5, look.modifier_ink),
         // Close to the words, as if through a lens, with the line that marks the color of text everywhere.
         2 | 3 => {
-            let (text, size, wide, back, ink) = if paint == 2 { ("K", 21.0, 18.0, look.key, look.ink) } else { ("Ctrl", 18.0, 36.0, look.modifier, look.modifier_ink) };
+            let (text, size, wide, back, ink) = if paint == 2 { ("K", 21.0, 18.0, look.key, look.ink) } else { (CORNER, 18.0, 36.0, look.modifier, look.modifier_ink) };
             pen.fill(face, 9.0, Fill::Color(back));
             word(text, rect(face.x, face.y + 2.0, face.w, 25.0), size, ink);
             let wide = wide + hover * 14.0;
@@ -1129,8 +1135,8 @@ fn draw_paint(pen: &Pen, theme: &Theme, look: &Colors, paint: usize, face: Rect,
 fn palette_name(palette: u32) -> &'static str {
     match palette as usize {
         0 => "App",
-        n if n <= THEMES.len() => THEMES[n - 1].0,
-        n if palette < CUSTOM => PAIRS[n - 1 - THEMES.len()].0,
+        n if n <= WORN => THEMES[n - 1].0,
+        n if palette < CUSTOM => PAIRS[n - 1 - WORN].0,
         _ => "Yours",
     }
 }

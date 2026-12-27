@@ -1,6 +1,49 @@
 # Changelog
 
-Every version of KhotKhot, newest first. New features raise the middle number, and fixes raise the last one.
+Every version of KhotKhot, newest first. Each release raises the middle number.
+
+## [1.2.0] - 2026-12-27
+
+> Three looks and four keyboards for the window, and KhotKhot comes to Mac, Linux and Windows on ARM.
+
+### New look
+
+- **Three looks and four keyboards**\
+  **Classic** is the one you know. **Switches** shows a picture of every sound above the keys, and you slide from one to the next. **Studio** adds a volume knob. Each goes with any of four keyboards: Classic, Console, Booth and Stage. Choose both in **Settings > Look**.
+
+- **A picture for every sound**\
+  A frog for Frog, a bell for Typewriter Bell, and a switch in its own color for each switch.
+
+- **Favorites in one click**\
+  A new button beside the play button opens them.
+
+- **A window of any size**\
+  Three sizes in **Settings > Look**. On Windows you can also drag any edge.
+
+- **Settings by subject**\
+  The pages are in four groups: **Sound**, **On the screen**, **Appearance** and **App**. Everything about silence is now under **Quiet**, mouse sounds are under **Effects**, and the **Extras** page is gone.
+
+- **Three more themes**\
+  Steel, Black and Azure.
+
+- **A new first start**\
+  A new install begins with Rainy 75, the Switches look and the Console keyboard. Stereo, room sound and even loudness are off, and screens have slightly rounded corners. If you update, your sound and your choices stay as they are.
+
+### New systems
+
+- **Mac**\
+  One app for Apple and Intel chips, on macOS 11 or later. It lives in the menu bar, and the drawn keyboard has the keys of a Mac: <kbd>fn</kbd>, <kbd>control</kbd>, <kbd>option</kbd>, <kbd>command</kbd>, <kbd>delete</kbd> and <kbd>return</kbd>, each with its sign. Keystrokes on the screen and shortcuts use the same names.
+
+- **Linux**\
+  As a `.deb`, an `.rpm` and a Flatpak, for Intel, AMD and ARM. X11 works at once. Wayland needs one permission, which the window explains.
+
+- **Windows on ARM**\
+  A version of its own, instead of the one for Intel that Windows has to translate.
+
+### Different there
+
+- Mica, Acrylic, the mouse cursors and muting the error sound are only on Windows.
+- On Mac and Linux, the app tells you about a new version and opens its page. You install it yourself.
 
 ## [1.1.0] - 2026-12-24
 
@@ -130,6 +173,7 @@ These versions were not published. They show how the app grew.
 
 </details>
 
+[1.2.0]: https://github.com/genway/khotkhot/releases/tag/v1.2.0
 [1.1.0]: https://github.com/genway/khotkhot/releases/tag/v1.1.0
 [0.7.0]: https://github.com/genway/khotkhot/releases/tag/v0.7.0
 [0.6.5]: https://github.com/genway/khotkhot/releases/tag/v0.6.5

@@ -27,6 +27,8 @@ pub enum Part {
     Press,
     /// The part of the preview whose color is asked about lights up once.
     Flash,
+    /// The pictures of sounds, which slide to a new one.
+    Turn,
     /// The light that glides between the items of the tray menu.
     Slide,
 }

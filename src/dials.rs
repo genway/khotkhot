@@ -1,6 +1,6 @@
 //! Everything that can be changed about the keys and the mouse on the screen. Each choice is one number.
 
-use crate::ui::THEMES;
+use crate::ui::WORN;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dial {
@@ -12,7 +12,7 @@ pub enum Dial {
     Gap,
     Strength,
     Panel,
-    /// 0 follows the app, then come `THEMES` and `PAIRS`, and `CUSTOM` is the user's own.
+    /// 0 follows the app, then come the first `THEMES` and `PAIRS`, and `CUSTOM` is the user's own.
     Palette,
     Key,
     Modifier,
@@ -74,10 +74,10 @@ pub enum Dial {
 #[rustfmt::skip]
 const DIALS: [(Dial, &str, u32, u32, u32); 48] = [
     (Dial::Shown, "Shown", 0, 0, 1),
-    (Dial::Style, "Style", 0, 0, STYLES.len() as u32 - 1),
-    (Dial::Size, "Size", 110, 50, 250),
-    (Dial::Round, "Round", 45, 0, 100),
-    (Dial::Gap, "Gap", 35, 0, 100),
+    (Dial::Style, "Style", 12, 0, STYLES.len() as u32 - 1),
+    (Dial::Size, "Size", 79, 50, 250),
+    (Dial::Round, "Round", 14, 0, 100),
+    (Dial::Gap, "Gap", 50, 0, 100),
     (Dial::Strength, "Strength", 100, 20, 100),
     (Dial::Panel, "Panel", 1, 0, 1),
     (Dial::Palette, "Palette", 0, 0, CUSTOM),
@@ -89,7 +89,7 @@ const DIALS: [(Dial, &str, u32, u32, u32); 48] = [
     (Dial::Accent, "Accent", 0xff5916, 0, 0xffffff),
     (Dial::Behind, "Behind", 0x262522, 0, 0xffffff),
     (Dial::X, "X", 500, 0, 1000),
-    (Dial::Y, "Y", 940, 0, 1000),
+    (Dial::Y, "Y", 957, 0, 1000),
     (Dial::Screen, "Screen", 0, 0, 16),
     (Dial::Only, "Only", 0, 0, 1),
     (Dial::Case, "Case", 0, 0, 1),
@@ -97,16 +97,16 @@ const DIALS: [(Dial, &str, u32, u32, u32); 48] = [
     (Dial::Words, "Words", 1, 0, 1),
     (Dial::Clicks, "Clicks", 0, 0, 1),
     (Dial::Count, "Count", 1, 0, 1),
-    (Dial::Motion, "Motion", 2, 0, MOTIONS.len() as u32 - 1),
-    (Dial::From, "From", 1, 0, SIDES.len() as u32 - 1),
-    (Dial::To, "To", 2, 0, SIDES.len() as u32 - 1),
+    (Dial::Motion, "Motion", 0, 0, MOTIONS.len() as u32 - 1),
+    (Dial::From, "From", 4, 0, SIDES.len() as u32 - 1),
+    (Dial::To, "To", 4, 0, SIDES.len() as u32 - 1),
     (Dial::Speed, "Speed", 100, 25, 300),
-    (Dial::Stay, "Stay", 20, 5, 100),
+    (Dial::Stay, "Stay", 5, 5, 100),
     (Dial::Keys, "Keys", 3, 1, 10),
-    (Dial::Arrange, "Arrange", 0, 0, 2),
+    (Dial::Arrange, "Arrange", 1, 0, 2),
     (Dial::Plus, "Plus", 1, 0, 1),
     (Dial::Tap, "Tap", 2, 0, TAPS.len() as u32 - 1),
-    (Dial::Force, "Force", 100, 20, 200),
+    (Dial::Force, "Force", 66, 20, 200),
     (Dial::Pointer, "Pointer", 0, 0, 1),
     (Dial::Shape, "Shape", 0, 0, SHAPES.len() as u32 - 1),
     (Dial::Reach, "Reach", 30, 12, 90),
@@ -117,10 +117,10 @@ const DIALS: [(Dial, &str, u32, u32, u32); 48] = [
     (Dial::Always, "Always", 1, 0, 1),
     (Dial::Ripple, "Ripple", 1, 0, 1),
     (Dial::Cursor, "Cursor", 0, 0, 1),
-    (Dial::Tip, "Tip", 1, 0, CURSORS.len() as u32 - 1),
-    (Dial::Span, "Span", 32, 20, 128),
-    (Dial::Tint, "Tint", 0xff5916, 0, 0xffffff),
-    (Dial::Everywhere, "Everywhere", 1, 0, 1),
+    (Dial::Tip, "Tip", 13, 0, CURSORS.len() as u32 - 1),
+    (Dial::Span, "Span", 20, 20, 128),
+    (Dial::Tint, "Tint", 0xff4800, 0, 0xffffff),
+    (Dial::Everywhere, "Everywhere", 0, 0, 1),
 ];
 
 /// The second half looks like the caps of real keyboards.
@@ -140,7 +140,7 @@ pub const CURSORS: [&str; 18] = [
     "Dot", "Ring", "Double", "Dotted", "Cross", "Target", "Dot aim", "Duo aim", "Square",
 ];
 /// The palette that holds the user's own colors.
-pub const CUSTOM: u32 = (THEMES.len() + PAIRS.len()) as u32 + 1;
+pub const CUSTOM: u32 = (WORN + PAIRS.len()) as u32 + 1;
 /// Palettes with colored modifiers beside dark keys.
 pub const PAIRS: [(&str, u32); 8] = [
     ("Orange", 0xff6d26ff),
@@ -270,7 +270,7 @@ mod tests {
         let mut dials = Dials::load(|_| Some(u32::MAX));
         assert_eq!((dials.get(Dial::Style), dials.get(Dial::X)), (STYLES.len() as u32 - 1, 1000));
         dials.reset(false);
-        assert_eq!((dials.get(Dial::Style), dials.get(Dial::Shown), dials.get(Dial::Reach)), (0, 1, 90));
+        assert_eq!((dials.get(Dial::Style), dials.get(Dial::Shown), dials.get(Dial::Reach)), (12, 1, 90));
         dials.reset(true);
         assert_eq!((dials.get(Dial::Pointer), dials.get(Dial::Reach)), (1, 30));
     }

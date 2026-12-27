@@ -2,20 +2,20 @@
 //! with the types of sound and the sounds of one type.
 
 use super::*;
-use crate::access::{self, Handler, Ready};
+#[cfg(windows)]
+use crate::access::Ready;
+use crate::access::{self, Adapter, Handler};
 use crate::draw::{Canvas, Tools};
 use crate::motion::{self, Motion};
-use crate::{HIDE_MENU, open, with};
+use crate::{HIDE_MENU, open, shell, with};
 use accesskit::{NodeId, Role, Tree, TreeUpdate};
-use accesskit_windows::Adapter;
 use std::cell::RefCell;
 use std::mem::size_of;
 use std::sync::mpsc::Sender;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -96,7 +96,7 @@ impl Menu {
         let scale = (dpi as f32 / 96.0).min((work.bottom - work.top) as f32 / (height + 16.0));
         let root = create(None)?;
         let windows = [root, create(Some(root))?];
-        let glass = windows.map(|window| dress(window, dark)) == [true; 2] && transparency;
+        let glass = windows.map(|window| shell::dress_menu(window, dark)) == [true; 2] && transparency;
         let mut motion = Motion::new();
         motion.off = still;
         let mut menu = Menu {
@@ -254,20 +254,6 @@ fn create(owner: Option<HWND>) -> Result<HWND> {
         let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if owner.is_some() { WS_EX_NOACTIVATE } else { WINDOW_EX_STYLE(0) };
         CreateWindowExW(style, CLASS, w!("KhotKhot menu"), WS_POPUP, 0, 0, 0, 0, owner.unwrap_or_default(), None, module, None)
     }
-}
-
-/// Round corners, a shadow and acrylic. Returns whether this Windows has acrylic.
-fn dress(window: HWND, dark: bool) -> bool {
-    let set = |attribute, value: u32| unsafe { DwmSetWindowAttribute(window, attribute, &value as *const u32 as _, 4) }.is_ok();
-    set(DWMWA_NCRENDERING_POLICY, DWMNCRP_ENABLED.0 as u32);
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32);
-    set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
-    set(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
-    let glass = set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0 as u32);
-    let all = if glass { -1 } else { 1 };
-    let margins = MARGINS { cxLeftWidth: all, cxRightWidth: all, cyTopHeight: all, cyBottomHeight: all };
-    let _ = unsafe { DwmExtendFrameIntoClientArea(window, &margins) };
-    glass
 }
 
 impl App {
@@ -743,7 +729,7 @@ impl App {
                         Id::Kind(_) => STAR,
                         Id::Voice => WAVES,
                         Id::Turn(_) => TABS[STROKES].1,
-                        Id::Open => TABS[4].1,
+                        Id::Open => TABS[APP].1,
                         Id::Page => "M2,6H9M15,6H18M12,3V9M2,14H5M11,14H18M8,11V17",
                         _ => LEAVE,
                     };
@@ -1009,6 +995,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
                 close();
                 return LRESULT(0);
             }
+            #[cfg(windows)]
             WM_GETOBJECT => {
                 let answer = with(|app| {
                     app.lend(|app, menu| {

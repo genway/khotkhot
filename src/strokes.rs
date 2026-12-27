@@ -2,12 +2,11 @@
 
 use crate::dials::{Colors, Dial, Dials, from_hue};
 use crate::draw::{Align, Fill, Pen, Rect, Tools, rect};
+use crate::hook;
 use crate::keys;
-use crate::ui::{BLACK, WHITE, mix};
+use crate::ui::{self, BLACK, WHITE, mix};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Mouse buttons are numbered from here, in the order of `hook::CLICK`.
 pub const MOUSE: u16 = 0x1000;
@@ -39,7 +38,14 @@ pub struct Stroke {
 }
 
 const SHIFT: &str = "M10,3 L17,10 H13 V16 H7 V10 H3 Z";
-const WINDOWS: &str = "M3,3 H9.3 V9.3 H3 Z M10.7,3 H17 V9.3 H10.7 Z M3,10.7 H9.3 V17 H3 Z M10.7,10.7 H17 V17 H10.7 Z";
+/// The sign of Windows, the loops of a Mac, or a diamond, which many Linux desktops use.
+const SYSTEM: &str = if keys::MAC {
+    ui::COMMAND
+} else if cfg!(windows) {
+    "M3,3 H9.3 V9.3 H3 Z M10.7,3 H17 V9.3 H10.7 Z M3,10.7 H9.3 V17 H3 Z M10.7,10.7 H17 V17 H10.7 Z"
+} else {
+    "M10,2.5 L17.5,10 10,17.5 2.5,10 Z M10,7 L13,10 10,13 7,10 Z"
+};
 const POINTER: &str = "M5,8 Q5,2.5 10,2.5 15,2.5 15,8 V12 Q15,17.5 10,17.5 5,17.5 5,12 Z M5,9 H15 M10,2.5 V9";
 const WHEEL: &str = "M5,8 Q5,2.5 10,2.5 15,2.5 15,8 V12 Q15,17.5 10,17.5 5,17.5 5,12 Z M10,6 V9.5";
 
@@ -65,12 +71,12 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
             "tab" => ("Tab", "M3,7 H15 M11,3 L15,7 11,11 M17,2.5 V11.5"),
             "capsLock" => ("Caps", "M10,2 L17,9 H13 V13 H7 V9 H3 Z M7,16.5 H13"),
             "shiftLeft" | "shiftRight" => ("Shift", SHIFT),
-            "ctrlLeft" | "ctrlRight" => ("Ctrl", "M4,12 L10,6 16,12"),
-            "optionLeft" | "optionRight" => ("Alt", "M3,5 H7.5 L12.5,15 H17 M12.5,5 H17"),
-            "command" => ("Win", WINDOWS),
+            "ctrlLeft" | "ctrlRight" => (keys::CTRL, "M4,12 L10,6 16,12"),
+            "optionLeft" | "optionRight" => (if keys::MAC { "option" } else { "Alt" }, "M3,5 H7.5 L12.5,15 H17 M12.5,5 H17"),
+            "command" | "commandRight" => (keys::SYSTEM, SYSTEM),
             "fn" => ("Fn", ""),
-            "enter" => ("Enter", "M17,4 V12 H4.5 M8,7 L3,12 8,17"),
-            "backspace" => ("Back", "M7,4 H18 V16 H7 L1.5,10 Z M10,8 L14,12 M14,8 L10,12"),
+            "enter" => (if keys::MAC { "return" } else { "Enter" }, "M17,4 V12 H4.5 M8,7 L3,12 8,17"),
+            "backspace" => (if keys::MAC { "delete" } else { "Back" }, "M7,4 H18 V16 H7 L1.5,10 Z M10,8 L14,12 M14,8 L10,12"),
             "delete" => ("Del", "M13,4 H2 V16 H13 L18.5,10 Z M6,8 L10,12 M10,8 L6,12"),
             "space" => ("Space", "M3,8.5 V13 H17 V8.5"),
             "arrLeft" => ("", "M17,10 H3 M9,4 L3,10 9,16"),
@@ -85,57 +91,35 @@ pub fn stroke(key: u16, shift: bool) -> Stroke {
                 return Stroke { key, label: name.to_uppercase(), icon: "", text: false };
             }
             _ => {
-                let typed = typed(key, shift);
+                let typed = hook::typed(key, shift);
                 let text = typed.is_some();
-                return Stroke { key, label: typed.unwrap_or_else(|| given_name(key)), icon: "", text };
+                return Stroke { key, label: typed.unwrap_or_else(|| hook::given_name(key)), icon: "", text };
             }
         },
     };
-    Stroke { key, label: label.into(), icon, text: label == "Space" }
+    // A Mac writes its keys in small letters.
+    let small = keys::MAC && key < MOUSE;
+    Stroke { key, label: if small { label.to_lowercase() } else { label.into() }, icon, text: label == "Space" }
 }
 
-/// What a key writes, without disturbing accents that wait for their letter.
-fn typed(key: u16, shift: bool) -> Option<String> {
-    unsafe {
-        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
-        let code = if key >= 0x100 { 0xE000 | key as u32 & 0xff } else { key as u32 };
-        let virtual_key = MapVirtualKeyExW(code, MAPVK_VSC_TO_VK_EX, layout);
-        let mut state = [0; 256];
-        state[VK_SHIFT.0 as usize] = if shift { 0x80 } else { 0 };
-        state[VK_CAPITAL.0 as usize] = GetKeyState(VK_CAPITAL.0 as i32) as u8 & 1;
-        let mut units = [0; 8];
-        let count = ToUnicodeEx(virtual_key, code, &state, &mut units, 1 << 2, layout).unsigned_abs() as usize;
-        let text = String::from_utf16(&units[..count.min(8)]).ok()?;
-        (!text.is_empty() && !text.chars().any(|c| c.is_control() || c.is_whitespace())).then_some(text)
-    }
-}
-
-/// The name that Windows has for a key.
-fn given_name(key: u16) -> String {
-    let mut units = [0; 32];
-    let count = unsafe { GetKeyNameTextW(((key as i32 & 0xff) << 16) | ((key as i32 >> 8 & 1) << 24), &mut units) };
-    if count > 0 { String::from_utf16_lossy(&units[..count as usize]) } else { "Key".into() }
-}
-
-/// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win.
+/// The place of a modifier in a shortcut: Ctrl, Shift, Alt and Win, or control, option, shift and command.
 fn rank(key: u16) -> Option<usize> {
     match keys::name(key)? {
         "ctrlLeft" | "ctrlRight" => Some(0),
-        "shiftLeft" | "shiftRight" => Some(1),
-        "optionLeft" | "optionRight" => Some(2),
-        "command" => Some(3),
+        "shiftLeft" | "shiftRight" => Some(if keys::MAC { 2 } else { 1 }),
+        "optionLeft" | "optionRight" => Some(if keys::MAC { 1 } else { 2 }),
+        "command" | "commandRight" => Some(3),
         _ => None,
     }
 }
 
 fn is_shift(key: u16) -> bool {
-    rank(key) == Some(1)
+    matches!(keys::name(key), Some("shiftLeft" | "shiftRight"))
 }
 
 /// Whether Windows says that a modifier is down.
 fn really_down(key: u16) -> bool {
-    let codes: &[VIRTUAL_KEY] = [&[VK_CONTROL][..], &[VK_SHIFT], &[VK_MENU], &[VK_LWIN, VK_RWIN]][rank(key).unwrap_or(0)];
-    codes.iter().any(|code| unsafe { GetAsyncKeyState(code.0 as i32) } < 0)
+    rank(key).is_some_and(hook::is_down)
 }
 
 /// A key with a name, for pictures of the styles.
@@ -698,7 +682,7 @@ fn letter(text: &str, both: bool) -> (f32, i32) {
 }
 
 fn width(tools: &Tools, stroke: &Stroke, dials: &Dials) -> f32 {
-    width_with(|text, size, weight| tools.measure(text, size, weight), stroke, dials)
+    width_with(|text, size, weight| tools.measure(crate::draw::Face::Plain, text, size, weight), stroke, dials)
 }
 
 pub fn cap_width(pen: &Pen, stroke: &Stroke, dials: &Dials) -> f32 {
@@ -960,12 +944,13 @@ mod tests {
         let [k, h] = ["k", "h"].map(keys::scan);
         // Shift comes first by hand, but Ctrl is first in a shortcut.
         let chord = [&[(true, SHIFT), (true, CTRL)][..], &tap(k), &tap(k), &tap(h), &[(false, CTRL), (false, SHIFT)]].concat();
-        let two = |last: String| vec!["Ctrl".to_owned(), "Shift".into(), last.to_uppercase()];
+        let [shift, tab, space, back] = [SHIFT, 0x0F, 0x39, 0x0E].map(|key| stroke(key, false).label);
+        let two = |last: String| vec![keys::CTRL.to_owned(), shift.clone(), last.to_uppercase()];
         assert_eq!(shown(&dials, &chord), [two(format!("{}×2", letter("k"))), two(letter("h"))]);
 
         let word = [&[(true, SHIFT)][..], &tap(k), &[(false, SHIFT)], &tap(h), &tap(0x39), &tap(h), &tap(0x0E), &tap(0x0E)].concat();
         let capital = stroke(k, true).label;
-        let expected = [vec![capital.clone(), letter("h"), "Space".into()], vec![letter("h")], vec!["Back×2".into()]];
+        let expected = [vec![capital.clone(), letter("h"), space], vec![letter("h")], vec![format!("{back}×2")]];
         assert_eq!(shown(&dials, &word), expected);
         // Without words, each letter is on its own.
         dials.set(Dial::Words, 0);
@@ -977,7 +962,7 @@ mod tests {
         assert_eq!(shown(&dials, &tap(keys::scan("f5"))), [["F5"]]);
         // Shift is shown with keys that write nothing.
         dials.set(Dial::Only, 0);
-        assert_eq!(shown(&dials, &[&[(true, SHIFT)][..], &tap(0x0F)].concat()), [["Shift", "Tab"]]);
+        assert_eq!(shown(&dials, &[&[(true, SHIFT)][..], &tap(0x0F)].concat()), [[shift, tab]]);
     }
 
     #[test]
@@ -1012,13 +997,15 @@ mod tests {
         assert_eq!(count(&dials, &typed("a b c d e f g h")), 5);
         // In one place, a full row makes way for the next, and so does everything else.
         dials = Dials::load(|_| None);
+        dials.set(Dial::Arrange, 0);
         assert_eq!(shown(&dials, &typed("a b c d e f g h")), [last("g h")]);
-        assert_eq!(shown(&dials, &typed("a b enter")), [["Enter"]]);
+        assert_eq!(shown(&dials, &typed("a b enter")), [last("enter")]);
     }
 
     #[test]
     fn keys_stay_in_their_place_while_others_come() {
         let mut dials = Dials::load(|_| None);
+        dials.set(Dial::Arrange, 0);
         for x in [0, 500, 1000] {
             dials.set(Dial::X, x);
             for script in [&["a", "b", "c", "d", "e"][..], &["ctrlLeft", "k"], &["enter", "enter"]] {
@@ -1052,6 +1039,7 @@ mod tests {
     fn a_short_tap_can_be_seen_and_plus_signs_have_room() {
         let (mut dials, start, k) = (Dials::load(|_| None), Instant::now(), keys::scan("k"));
         let at = |ms| start + Duration::from_millis(ms);
+        dials.set(Dial::Stay, 20);
         // Down for 10 ms only, once and again.
         let mut strokes = Strokes::new().unwrap();
         for begin in [0, 800] {

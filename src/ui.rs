@@ -1,6 +1,7 @@
 //! The window's layout and artwork. Colors come from assets/controls.css,
 //! extension/src/popup.css and site/style.css.
 
+mod looks;
 pub mod menu;
 pub mod stage;
 
@@ -17,6 +18,9 @@ use crate::pack::{KINDS, MINE};
 use crate::settings::{CHOICES, Flag, LEAST_TINT};
 use std::sync::OnceLock;
 use std::time::Instant;
+
+use looks::{board_keys, draw_button, draw_note, draw_orange, draw_sound};
+pub use looks::{KEYBOARDS, LOOKS, SIZES, key_area, key_change};
 
 pub const WIDTH: f32 = 780.0;
 pub const HEIGHT: f32 = 558.0;
@@ -129,7 +133,10 @@ macro_rules! tinted {
 }
 
 /// The choices after `System`, in the order that settings count them.
-pub static THEMES: [(&str, Theme); 8] = [
+/// Keys on the screen can wear the first of these. Saved choices count them, so new ones come after them.
+pub const WORN: usize = 8;
+
+pub static THEMES: [(&str, Theme); 11] = [
     ("Light", LIGHT),
     ("Dark", DARK),
     ("Dark Grey", tinted!(DARK, paper 0x2f2f31ff, ink 0xf4f3f1ff, secondary 0xc6c5c8ff, button 0x4a4a4eff, key 0x5d5d61ff, modifier 0x424246ff, case 0x7a7a80ff)),
@@ -138,6 +145,9 @@ pub static THEMES: [(&str, Theme); 8] = [
     ("Mocha", tinted!(DARK, paper 0x2e2420ff, ink 0xfaeee3ff, secondary 0xd0bcaeff, button 0x503f37ff, key 0x69534aff, modifier 0x4b3a33ff, case 0x8c7264ff)),
     ("Rose", tinted!(LIGHT, paper 0xfbeff0ff, ink 0x33202aff, secondary 0x765763ff, button 0xfffafaff, key 0xfbe3e6ff, modifier 0xe9bfc8ff, case 0xeabac4ff)),
     ("Sky", tinted!(LIGHT, paper 0xedf3f8ff, ink 0x1b2733ff, secondary 0x52647aff, button 0xfbfdffff, key 0xf0f5faff, modifier 0xc3d2e1ff, case 0xb5c8daff)),
+    ("Steel", tinted!(LIGHT, paper 0xd5d8dbff, ink 0x1d2023ff, secondary 0x43474cff, button 0xf4f5f6ff, key 0xf4f5f6ff, modifier 0xa9aeb4ff, case 0x8d949cff)),
+    ("Black", tinted!(DARK, paper 0x0e0f11ff, ink 0xf4f5f6ff, secondary 0xb4b9c1ff, button 0x2b2e33ff, key 0x34373dff, modifier 0x212327ff, case 0x4a4f57ff)),
+    ("Azure", tinted!(LIGHT, paper 0xc9dbf5ff, ink 0x14233aff, secondary 0x35496aff, button 0xfbfdffff, key 0xfbfdffff, modifier 0x8fb0e2ff, case 0x5d86c6ff)),
 ];
 
 const LIGHT: Theme = Theme {
@@ -269,6 +279,18 @@ pub enum Id {
     Update,
     /// Whether that happens by itself.
     Updates(bool),
+    /// One of `LOOKS`.
+    Look(u32),
+    /// One of `SIZES`.
+    Size(u32),
+    /// From the sounds to the keyboard.
+    Back,
+    /// To the favorites among the sounds.
+    Favorites,
+    /// The volume, in one of the looks.
+    Knob,
+    /// One of `KEYBOARDS`.
+    Keyboard(u32),
 }
 
 impl Id {
@@ -278,7 +300,7 @@ impl Id {
     }
 
     pub fn is_slider(self) -> bool {
-        matches!(self, Id::Volume | Id::Tint | Id::Corners | Id::Dial(_) | Id::Shade(_))
+        matches!(self, Id::Volume | Id::Knob | Id::Tint | Id::Corners | Id::Dial(_) | Id::Shade(_))
     }
 
     /// Whether the mouse drags something here.
@@ -333,6 +355,12 @@ impl Id {
             Id::Replay => (41, 0),
             Id::Update => (43, 0),
             Id::Updates(on) => (44, on as u64),
+            Id::Look(i) => (45, i as u64),
+            Id::Size(i) => (46, i as u64),
+            Id::Back => (47, 0),
+            Id::Favorites => (48, 0),
+            Id::Knob => (49, 0),
+            Id::Keyboard(i) => (50, i as u64),
         };
         kind << 32 | value
     }
@@ -357,10 +385,10 @@ pub struct Item {
     pub label: String,
 }
 
-const VOLUME: Rect = rect(484.0, 466.0, 142.0, 24.0);
-const VOICE: Rect = rect(136.0, 457.0, 226.0, 42.0);
+const VOLUME: Rect = rect(496.0, 490.0, 130.0, 24.0);
+const VOICE: Rect = rect(136.0, 481.0, 226.0, 42.0);
 /// The mouse wheel works all around the slider.
-pub const VOLUME_ZONE: Rect = rect(424.0, 448.0, 254.0, 60.0);
+pub const VOLUME_ZONE: Rect = rect(464.0, 472.0, 214.0, 60.0);
 const TINT: Rect = rect(532.0, 446.0, 150.0, 24.0);
 const TINT_ZONE: Rect = rect(516.0, 430.0, 234.0, 56.0);
 const CORNERS: Rect = rect(532.0, 98.0, 150.0, 24.0);
@@ -370,28 +398,44 @@ const SCREEN: Rect = rect(334.0, 178.0, 288.0, 162.0);
 /// The pages of sounds after all types.
 pub const FAVORITES: usize = KINDS.len();
 pub const ALL: usize = KINDS.len() + 1;
-/// Below the switches of the extras.
-const CLEAN: Rect = rect(206.0, 318.0, 544.0, 56.0);
+/// Below the four switches of its page.
+const QUIET_LIST: Rect = rect(206.0, 296.0, 544.0, 56.0);
+const BROOM: &str = "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15";
 const STAR: &str = "M8,1.5 L9.9,5.6 14.4,6.2 11.1,9.3 12,13.8 8,11.6 4,13.8 4.9,9.3 1.6,6.2 6.1,5.6 Z";
 /// The parts of the settings, each with its icon.
 pub const TABS: [(&str, &str); 9] = [
-    ("Sound", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+    ("Effects", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,7.5 Q15,10 13,12.5 M15.5,5 Q19,10 15.5,15"),
+    ("Quiet", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
     ("Keystrokes", "M2,7 Q2,5 4,5 H16 Q18,5 18,7 V13 Q18,15 16,15 H4 Q2,15 2,13 Z M5,8.2 H7 M9,8.2 H11 M13,8.2 H15 M6,11.8 H14"),
     ("Mouse", "M4,3 L16,9 10.8,10.8 9,16 Z M12.5,12.5 L16.5,16.5"),
-    ("Appearance", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
-    ("App", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
-    ("Extras", "M10,3 V17 M3,10 H17 M5,5 L15,15 M15,5 L5,15"),
-    ("Quiet apps", "M3,8 V12 H6 L10,15.5 V4.5 L6,8 Z M13,8 L17,12 M17,8 L13,12"),
-    ("Screen", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
+    ("Look", "M3,4 H17 V16 H3 Z M3,10 H17 M10,10 V16"),
+    ("Theme", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,3 V17 M10,7 H16 M10,10 H17 M10,13 H16"),
+    ("Corners", "M3,7 Q3,4 6,4 H14 Q17,4 17,7 V11 Q17,14 14,14 H6 Q3,14 3,11 Z M7,17 H13"),
+    ("General", "M3,4.5 H17 V15.5 H3 Z M3,8 H17"),
     ("About", "M10,3 Q17,3 17,10 17,17 10,17 3,17 3,10 3,3 10,3 Z M10,9 V14 M10,6 V6.8"),
 ];
-pub const STROKES: usize = 1;
-pub const POINTER: usize = 2;
-pub const APPEARANCE: usize = 3;
-const EXTRAS: usize = 5;
-const QUIET_APPS: usize = 6;
-const SCREENS: usize = 7;
+/// What the pages are about, each with the first of its pages.
+const GROUPS: [(&str, usize); 4] = [("Sound", EFFECTS), ("On the screen", STROKES), ("Appearance", LOOK), ("App", APP)];
+const EFFECTS: usize = 0;
+const QUIET_APPS: usize = 1;
+pub const STROKES: usize = 2;
+pub const POINTER: usize = 3;
+pub const LOOK: usize = 4;
+pub const APPEARANCE: usize = 5;
+const SCREENS: usize = 6;
+const APP: usize = 7;
 pub const ABOUT: usize = 8;
+/// The switches of the pages, in cards with a title.
+const SWITCHES: [(usize, &str, &[Flag]); 5] = [
+    (EFFECTS, "Room and stereo", &[Flag::Stereo, Flag::Room, Flag::Follow]),
+    (EFFECTS, "Keys and mouse", &[Flag::Vary, Flag::Release, Flag::Even, Flag::Mouse]),
+    (QUIET_APPS, "", &[Flag::Headphones, Flag::Calls, Flag::Music, Flag::Passwords]),
+    (APP, "Window", &[Flag::Startup, Flag::Minimize, Flag::Close]),
+    (APP, "Keyboard", &[Flag::Shortcut, Flag::Ding]),
+];
+/// The card about the size of the window, and its choices.
+const SIZE: Rect = rect(206.0, 418.0, 544.0, 56.0);
+const SIZE_CHOICES: Rect = rect(434.0, 430.0, 300.0, 32.0);
 /// The links on the About page, with their places: a button and a name.
 pub const LINKS: [(&str, &str, Rect); 2] = [
     ("Source Code", "https://github.com/genway/khotkhot", rect(222.0, 158.0, 124.0, 34.0)),
@@ -404,23 +448,41 @@ const MODES: Rect = rect(514.0, 328.0, 220.0, 32.0);
 const NAMES: usize = 1;
 const HEART: &str = "M6,11 C2.5,8.3 0,6.2 0,3.5 C0,1.5 1.4,0.3 3,0.3 C4.3,0.3 5.4,1 6,2.2 C6.6,1 7.7,0.3 9,0.3 C10.6,0.3 12,1.5 12,3.5 C12,6.2 9.5,8.3 6,11 Z";
 const BACKDROPS: [&str; 4] = ["Solid", "Mica", "Mica Alt", "Acrylic"];
-const BOARD: (f32, f32) = (30.0, 93.0);
-/// The light under the board that glows while a key is down.
-pub const LAMP: Rect = rect(381.0, 384.0, 18.0, 18.0);
-/// The part beside the tabs, on the pages of sounds and settings.
 /// The logo in the title.
 const LOGO: Rect = rect(28.0, 9.0, 190.0, 54.0);
+/// The way back is where Windows has it too, before the title.
+const BACK: Rect = rect(30.0, 16.0, 40.0, 40.0);
 /// How long it plays, and when its key goes down, in seconds.
 const LOGO_TIME: f32 = 1.4;
 const LOGO_PRESSES: [f32; 2] = [0.34, 0.72];
 /// The part of it that is over when it plays again: its key is already there.
 pub const LOGO_AGAIN: f32 = 0.27 / LOGO_TIME;
-pub const CONTENT: Rect = rect(206.0, 82.0, 544.0, 358.0);
-const TAB: Rect = rect(30.0, 82.0, 160.0, 34.0);
+/// Eight rows of sounds, none of them cut off.
+pub const CONTENT: Rect = rect(206.0, 82.0, 544.0, 378.0);
+const TAB: Rect = rect(30.0, 82.0, 160.0, 32.0);
 /// Sounds are in two columns of rows.
 const ROW: Rect = rect(206.0, 82.0, 260.0, 42.0);
 const ROW_STEP: (f32, f32) = (270.0, 48.0);
-const FLAG_HEIGHT: f32 = 56.0;
+const FLAG_HEIGHT: f32 = 50.0;
+/// One for each of `CHOICES`, drawn like those of the tabs.
+const FLAG_ICONS: [&str; CHOICES.len()] = [
+    "M5,4.5 Q1,10 5,15.5 M15,4.5 Q19,10 15,15.5 M7.4,10 H8.4 M11.6,10 H12.6",
+    "M3,9 L10,3.5 17,9 V16.5 H3 Z M8,16.5 V12 H12 V16.5",
+    "M3,10 H17 M6,7 L3,10 6,13 M14,7 L17,10 14,13",
+    "M2,10 Q4,4 6,10 Q8,16 10,10 Q12,4 14,10 Q16,16 18,10",
+    "M10,16.5 V7 M6,10.5 L10,6.5 14,10.5 M4,3.5 H16",
+    "M4,13 V7 M8,13 V7 M12,13 V7 M16,13 V7",
+    "M10,3 V9.5 M6.2,5.6 Q3.5,8 3.5,11 Q3.5,17 10,17 Q16.5,17 16.5,11 Q16.5,8 13.8,5.6",
+    "M3,16.5 H17 M10,3.5 V12.5 M6,8.8 L10,12.8 14,8.8",
+    "M10,10 Q7,6 5,6 Q2,6 2,10 Q2,14 5,14 Q7,14 10,10 Q13,6 15,6 Q18,6 18,10 Q18,14 15,14 Q13,14 10,10",
+    "M3,5 H17 V15 H3 Z M6,8.3 H7 M9.5,8.3 H10.5 M13,8.3 H14 M7,11.8 H13",
+    "M5.5,13.5 V9 Q5.5,4.5 10,4.5 Q14.5,4.5 14.5,9 V13.5 L16,15 H4 Z M8.7,17.3 H11.3 M3,3 L17,17",
+    "M5,9 H15 V16.5 H5 Z M7,9 V6.5 Q7,3.5 10,3.5 Q13,3.5 13,6.5 V9",
+    "M10,2.8 Q14.5,2.8 14.5,7.5 V12.5 Q14.5,17.2 10,17.2 Q5.5,17.2 5.5,12.5 V7.5 Q5.5,2.8 10,2.8 M10,6 V8.5",
+    "M3.5,14 V10.5 Q3.5,4 10,4 Q16.5,4 16.5,10.5 V14 M3.5,11.5 H6 V16 H3.5 Z M14,11.5 H16.5 V16 H14 Z",
+    "M10,3 Q12.5,3 12.5,5.5 V9.5 Q12.5,12 10,12 Q7.5,12 7.5,9.5 V5.5 Q7.5,3 10,3 M4.8,9.5 Q4.8,14.5 10,14.5 Q15.2,14.5 15.2,9.5 M10,14.5 V17.2",
+    "M7.5,14.5 V4.5 L15.5,3 V13 M7.5,14.5 Q7.5,16.8 5.2,16.8 Q3,16.8 3,14.8 Q3,12.8 5.2,12.8 Q7.5,12.8 7.5,14.5 M15.5,13 Q15.5,15.2 13.2,15.2 Q11,15.2 11,13.2 Q11,11.2 13.2,11.2 Q15.5,11.2 15.5,13",
+];
 /// The quiet list has no scrolling, so it stops here.
 pub const QUIET_LIMIT: usize = 8;
 
@@ -435,57 +497,13 @@ pub enum View {
 pub fn slider_at(id: Id, x: f32) -> u32 {
     let (area, least, most) = match id {
         Id::Tint => (TINT, LEAST_TINT as f32, 100.0),
-        Id::Corners => (CORNERS, 0.0, LARGEST as f32),
-        _ => (VOLUME, 0.0, 200.0),
+        _ => (CORNERS, 0.0, LARGEST as f32),
     };
     value_at(area, least, most, x)
 }
 
 fn value_at(area: Rect, least: f32, most: f32, x: f32) -> u32 {
     (least + (x - area.x - 9.0) / (area.w - 18.0) * (most - least)).round().clamp(least, most) as u32
-}
-
-struct BoardKey {
-    name: &'static str,
-    scan: u16,
-    area: Rect,
-}
-
-fn board_keys() -> &'static [BoardKey] {
-    static KEYS: OnceLock<Vec<BoardKey>> = OnceLock::new();
-    // The keys fill every row, without gaps.
-    const ROWS: [&str; 6] = [
-        "esc f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12",
-        "` 1 2 3 4 5 6 7 8 9 0 - = backspace:2.5",
-        "tab:1.5 q w e r t y u i o p [ ] \\:2",
-        "capsLock:1.75 a s d f g h j k l ; ' enter:2.75",
-        "shiftLeft:2.25 z x c v b n m , . / shiftRight:1.25 arrUp:2",
-        "ctrlLeft:1.25 command:1.25 optionLeft:1.25 space:5.75 optionRight fn ctrlRight arrLeft arrDown arrRight",
-    ];
-    KEYS.get_or_init(|| {
-        let mut list = Vec::new();
-        for (r, row) in ROWS.iter().enumerate() {
-            // Rows widen toward the front, like the website's tilted board.
-            let mut x = 21.0 + (5 - r) as f32 * 1.6;
-            let sizes = row.split(' ').map(|entry| entry.split_once(':').map_or((entry, 1.0), |(name, units)| (name, units.parse().unwrap())));
-            let unit = (722.0 - 2.0 * x) / sizes.clone().map(|(_, units)| units).sum::<f32>();
-            for (name, units) in sizes {
-                let area = rect(BOARD.0 + x, BOARD.1 + 18.0 + r as f32 * 42.0, unit * units - 2.0, 40.0);
-                list.push(BoardKey { name, scan: keys::scan(name), area });
-                x += unit * units;
-            }
-        }
-        list
-    })
-}
-
-pub fn key_area(scan: u16) -> Option<Rect> {
-    board_keys().iter().find(|key| key.scan == scan).map(|key| key.area)
-}
-
-/// What to redraw for a key. It leaves out most of the margin that `redraw` adds, and so the keys around it.
-pub fn key_change(area: Rect) -> Rect {
-    area.inset(6.0, 6.0, 6.0, 6.0)
 }
 
 /// `chrome.exe` becomes `Chrome`.
@@ -496,17 +514,50 @@ pub fn app_label(file: &str) -> String {
 }
 
 /// Six switches fill a page.
-fn flag_area(i: usize) -> Rect {
-    rect(CONTENT.x, CONTENT.y + FLAG_HEIGHT * (i % 6) as f32, CONTENT.w, FLAG_HEIGHT)
+/// A row of a card: an icon, and two lines of text.
+fn draw_row(pen: &Pen, theme: &Theme, area: Rect, icon: &'static str, ink: u32, title: &str, detail: &str) {
+    pen.line(icon, (area.x + 17.0, area.y + area.h / 2.0 - 10.0), 1.0, ink, 1.4);
+    let text = rect(area.x + 50.0, area.y + area.h / 2.0 - 19.0, area.w - 124.0, 19.0);
+    pen.text(title, text, 13.5, 600, Align::Left, theme.ink);
+    pen.text(detail, text.inset(0.0, 19.0, 0.0, -17.0), 12.0, 400, Align::Left, theme.secondary);
+}
+
+/// The cards with switches on a page: their titles, places and switches.
+fn switch_cards(tab: usize) -> Vec<(&'static str, Rect, Vec<Flag>)> {
+    let mut y = CONTENT.y;
+    let mut cards = Vec::new();
+    for (_, title, flags) in SWITCHES.iter().filter(|(page, ..)| *page == tab) {
+        // Only Windows dings at keys that go nowhere.
+        let flags: Vec<Flag> = flags.iter().copied().filter(|&flag| cfg!(windows) || flag != Flag::Ding).collect();
+        y += if title.is_empty() { 0.0 } else { 28.0 };
+        let area = rect(CONTENT.x, y, CONTENT.w, FLAG_HEIGHT * flags.len() as f32);
+        y += area.h + 14.0;
+        cards.push((*title, area, flags));
+    }
+    if let Some((_, area, _)) = cards.last_mut().filter(|_| tab == APP) {
+        // Cleaning the keyboard is the last row.
+        area.h += FLAG_HEIGHT;
+    }
+    cards
+}
+
+fn flag_area(card: Rect, row: usize) -> Rect {
+    rect(card.x, card.y + FLAG_HEIGHT * row as f32, card.w, FLAG_HEIGHT)
+}
+
+/// The last row of the page about the app.
+fn clean_area() -> Rect {
+    switch_cards(APP).last().map_or(CONTENT, |(_, card, flags)| flag_area(*card, flags.len()))
 }
 
 fn tab_area(i: usize) -> Rect {
-    rect(TAB.x, TAB.y + (TAB.h + 2.0) * i as f32, TAB.w, TAB.h)
+    let groups = GROUPS.iter().filter(|(_, first)| *first <= i).count() as f32;
+    rect(TAB.x, TAB.y + (TAB.h + 1.0) * i as f32 + 34.0 * groups - 10.0, TAB.w, TAB.h)
 }
 
 /// The types of sound are closer together, because there are more of them.
 fn kind_area(n: usize) -> Rect {
-    rect(TAB.x, TAB.y + 27.6 * n as f32, TAB.w, 27.0)
+    rect(TAB.x, TAB.y + 29.2 * n as f32, TAB.w, 28.0)
 }
 
 impl App {
@@ -521,28 +572,38 @@ impl App {
         let mut items = vec![
             item(Id::Minimize, rect(WIDTH - 92.0, -TOP, 46.0, TOP), Kind::Button, "Minimize"),
             item(Id::Close, rect(WIDTH - 46.0, -TOP, 46.0, TOP), Kind::Button, "Close"),
-            item(Id::Page, rect(626.0, 17.0, 38.0, 38.0), Kind::Button, page),
+            item(Id::Page, if view == View::Settings { BACK } else { rect(626.0, 17.0, 38.0, 38.0) }, Kind::Button, page),
             item(Id::Power, rect(674.0, 18.0, 76.0, 36.0), Kind::Switch(!self.settings.paused), "Typing sounds"),
         ];
         if view == View::Settings {
             items.extend(TABS.iter().enumerate().map(|(i, (name, _))| item(Id::Tab(i), tab_area(i), Kind::Tab(i == self.tab), name)));
-            let flags = match self.tab {
-                0 => 0..6,
-                STROKES | POINTER | APPEARANCE | QUIET_APPS | SCREENS | ABOUT => 0..0,
-                EXTRAS => 12..CHOICES.len(),
-                _ => 6..12,
-            };
-            for i in flags {
-                let choice = &CHOICES[i];
-                items.push(item(Id::Flag(choice.flag), flag_area(i), Kind::Switch(self.settings.get(choice.flag)), choice.title));
+            for (_, card, flags) in switch_cards(self.tab) {
+                for (row, flag) in flags.into_iter().enumerate() {
+                    items.push(item(Id::Flag(flag), flag_area(card, row), Kind::Switch(self.settings.get(flag)), CHOICES[flag as usize].title));
+                }
             }
             items.extend(self.stage_items());
+            if self.tab == LOOK {
+                for (i, name) in LOOKS.iter().enumerate() {
+                    let area = rect(CONTENT.x + 186.0 * i as f32, 112.0, 172.0, 153.0);
+                    items.push(item(Id::Look(i as u32), area, Kind::Radio(self.settings.look == i as u32), &format!("{name} look")));
+                }
+                for (i, name) in KEYBOARDS.iter().enumerate() {
+                    let area = rect(CONTENT.x + 139.0 * i as f32, 310.0, 127.0, 82.0);
+                    items.push(item(Id::Keyboard(i as u32), area, Kind::Radio(self.settings.keyboard == i as u32), &format!("{name} keyboard")));
+                }
+                let width = SIZE_CHOICES.w / SIZES.len() as f32;
+                for (i, (name, size)) in SIZES.iter().enumerate() {
+                    let area = rect(SIZE_CHOICES.x + width * i as f32, SIZE_CHOICES.y, width, SIZE_CHOICES.h);
+                    items.push(item(Id::Size(i as u32), area, Kind::Radio(self.settings.size == *size), name));
+                }
+            }
             if self.tab == APPEARANCE {
                 for (i, name) in ["System"].into_iter().chain(THEMES.iter().map(|(name, _)| *name)).enumerate() {
-                    let area = rect(CONTENT.x + 111.2 * (i % 5) as f32, 112.0 + 94.0 * (i / 5) as f32, 99.2, 82.0);
+                    let area = rect(CONTENT.x + 92.4 * (i % 6) as f32, 112.0 + 94.0 * (i / 6) as f32, 82.0, 82.0);
                     items.push(item(Id::Theme(i as u32), area, Kind::Radio(self.settings.theme == i as u32), &format!("{name} theme")));
                 }
-                for (i, name) in BACKDROPS.iter().enumerate() {
+                for (i, name) in BACKDROPS.iter().enumerate().filter(|_| cfg!(windows)) {
                     let area = rect(CONTENT.x + 139.0 * i as f32, 334.0, 127.0, 84.0);
                     items.push(item(Id::Backdrop(i as u32), area, Kind::Radio(self.settings.backdrop == i as u32), &format!("{name} background")));
                 }
@@ -552,9 +613,9 @@ impl App {
                     items.push(item(Id::Transparency, rect(508.0, 440.0, 226.0, 36.0), Kind::Button, "Open Windows color settings"));
                 }
             }
-            if self.tab == EXTRAS {
+            if self.tab == APP {
                 let label = if hook::locked() > 0 { "Unlock the keys" } else { "Lock the keys" };
-                items.push(item(Id::Clean, rect(594.0, CLEAN.y + 10.0, 140.0, 36.0), Kind::Button, label));
+                items.push(item(Id::Clean, rect(604.0, clean_area().y + 9.0, 130.0, 32.0), Kind::Button, label));
             }
             if self.tab == SCREENS {
                 items.push(item(Id::Corners, CORNERS, Kind::Slider(self.settings.corners, 0, LARGEST), "Rounded screen corners"));
@@ -570,10 +631,10 @@ impl App {
             if self.tab == QUIET_APPS {
                 if let Some(app) = self.quiet_candidate() {
                     let label = format!("Stay quiet in {}", app_label(app));
-                    items.push(item(Id::Quiet, rect(514.0, 96.0, 220.0, 36.0), Kind::Button, &label));
+                    items.push(item(Id::Quiet, rect(514.0, QUIET_LIST.y + 10.0, 220.0, 36.0), Kind::Button, &label));
                 }
                 for (i, app) in self.settings.quiet.iter().enumerate() {
-                    let area = rect(CONTENT.x, 158.0 + 44.0 * i as f32, CONTENT.w, 38.0);
+                    let area = rect(CONTENT.x + 277.0 * (i % 2) as f32, QUIET_LIST.y + 66.0 + 42.0 * (i / 2) as f32, 267.0, 36.0);
                     items.push(item(Id::Unquiet(i), area, Kind::Button, &format!("Play in {} again", app_label(app))));
                 }
             }
@@ -584,7 +645,7 @@ impl App {
             item(Id::Star(i), area, Kind::Switch(self.is_favorite(i)), &format!("Favorite {}", voice.name))
         };
         if view == View::Sounds {
-            for (n, kind) in [ALL, FAVORITES].into_iter().chain(0..KINDS.len()).enumerate() {
+            for (n, kind) in [FAVORITES, ALL].into_iter().chain(0..KINDS.len()).enumerate() {
                 let label = KINDS.get(kind).unwrap_or(if kind == ALL { &"All sounds" } else { &"Favorites" });
                 items.push(item(Id::Kind(kind), kind_area(n), Kind::Tab(kind == self.kind), label));
             }
@@ -608,20 +669,32 @@ impl App {
                 }
             }
         }
-        items.push(item(Id::Logo, LOGO, Kind::Button, "Play the KhotKhot logo"));
-        items.push(item(Id::Previous, rect(40.0, 457.0, 42.0, 42.0), Kind::Button, "Previous keyboard"));
-        items.push(item(Id::Next, rect(86.0, 457.0, 42.0, 42.0), Kind::Button, "Next keyboard"));
-        items.push(item(Id::Voice, VOICE, Kind::List, "Keyboard"));
+        if view == View::Sounds {
+            items.push(item(Id::Back, BACK, Kind::Button, "Back to the keyboard"));
+        } else {
+            items.push(item(Id::Logo, LOGO, Kind::Button, "Play the KhotKhot logo"));
+        }
+        items.push(item(Id::Previous, rect(40.0, 481.0, 42.0, 42.0), Kind::Button, "Previous keyboard"));
+        items.push(item(Id::Next, rect(86.0, 481.0, 42.0, 42.0), Kind::Button, "Next keyboard"));
+        // The name has the room of the slider when there is a knob.
+        let knob = self.knob(view);
+        let wider = if knob.is_some() { 210.0 } else { 0.0 };
+        let voice = VOICE.inset(0.0, 0.0, -wider, 0.0);
+        items.push(item(Id::Voice, voice, Kind::List, "Keyboard"));
         if view == View::Keys {
-            items.push(star(self.voice, rect(VOICE.x + VOICE.w - 58.0, VOICE.y + 6.0, 28.0, 28.0)));
+            items.push(star(self.voice, rect(voice.x + voice.w - 58.0, voice.y + 6.0, 28.0, 28.0)));
         }
         let play = if self.is_heard(self.voice) { "Stop sample" } else { "Play sample" };
-        items.push(item(Id::Play, rect(370.0, 457.0, 42.0, 42.0), Kind::Button, play));
-        items.push(item(Id::Volume, VOLUME, Kind::Slider(self.settings.volume, 0, 200), "Volume"));
+        items.push(item(Id::Play, rect(370.0 + wider, 481.0, 42.0, 42.0), Kind::Button, play));
+        items.push(item(Id::Favorites, rect(418.0 + wider, 481.0, 42.0, 42.0), Kind::Button, "Favorites"));
+        let (id, area) = knob.map_or((Id::Volume, VOLUME), |knob| (Id::Knob, knob));
+        items.push(item(id, area, Kind::Slider(self.settings.volume, 0, 200), "Volume"));
         let stereo = Kind::Switch(self.settings.get(Flag::Stereo));
-        items.push(item(Id::Flag(Flag::Stereo), rect(680.0, 466.0, 60.0, 24.0), stereo, "Stereo"));
+        items.push(item(Id::Flag(Flag::Stereo), rect(680.0, 490.0, 60.0, 24.0), stereo, "Stereo"));
         if view == View::Keys {
-            items.extend(board_keys().iter().map(|key| item(Id::Key(key.scan), key.area, Kind::Button, key.name)));
+            let neighbors = self.neighbors();
+            items.extend(neighbors.into_iter().map(|(i, area)| item(Id::Row(i), area, Kind::Button, &format!("Use {}", self.voices[i].name))));
+            items.extend(board_keys(self.board()).iter().map(|key| item(Id::Key(key.scan), key.area, Kind::Button, key.name)));
         }
         items
     }
@@ -684,6 +757,7 @@ impl App {
             View::Settings if matches!(self.tab, STROKES | POINTER) => self.dial_near(x, y),
             View::Settings if self.tab == SCREENS => CORNERS_ZONE.contains(x, y).then_some(Id::Corners),
             View::Settings => (self.glass && self.tab == APPEARANCE && TINT_ZONE.contains(x, y)).then_some(Id::Tint),
+            view if self.knob(view).is_some() => self.knob(view).filter(|knob| knob.contains(x, y)).map(|_| Id::Knob),
             _ => VOLUME_ZONE.contains(x, y).then_some(Id::Volume),
         }
     }
@@ -695,6 +769,10 @@ impl App {
 
     /// Where a part is on its way to `to`. While it moves, the next frame draws `area` again.
     fn glide(&self, part: Part, id: Id, to: f32, ms: u64, area: Rect) -> f32 {
+        // The small copies in the settings stand still.
+        if self.shown.get().is_some() {
+            return to;
+        }
         let (value, moving) = self.motion.borrow_mut().ease(part, id.code(), to, ms, area, Instant::now());
         if moving {
             let _ = self.frames.send(());
@@ -742,12 +820,10 @@ impl App {
             self.draw_shared(pen, self.view, area);
         }
 
-        for y in [66.0, 68.0] {
-            pen.fill(rect(30.0, y, 720.0, 1.0), 0.0, Fill::Color(theme.ink & 0xffffff00 | 0xb0));
-        }
+        self.draw_frame(pen, theme, area);
         let items = self.items();
-        let frame = items.iter().filter(|item| matches!(item.id, Id::Minimize | Id::Close | Id::Page | Id::Power));
-        frame.filter(|item| near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
+        let buttons = items.iter().filter(|item| matches!(item.id, Id::Minimize | Id::Close));
+        buttons.filter(|item| near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
         if let Some(focus) = self.focus.and_then(|id| items.iter().find(|item| item.id == id)) {
             let row = self.view == View::Sounds && focus.id.in_row();
             let (late, space) = if row { (self.late(), CONTENT.inset(-4.0, -4.0, -4.0, -4.0)) } else { (0.0, window) };
@@ -757,34 +833,41 @@ impl App {
         pen.outline(window, 8.0, theme.line, 1.0);
     }
 
+    /// The lines below the title, and the controls beside it.
+    fn draw_frame(&self, pen: &Pen, theme: &Theme, area: Rect) {
+        for y in [66.0, 68.0] {
+            pen.fill(rect(30.0, y, 720.0, 1.0), 0.0, Fill::Color(theme.ink & 0xffffff00 | 0xb0));
+        }
+        let items = if self.shown.get().is_some() { self.items_of(View::Keys) } else { self.items() };
+        let frame = items.iter().filter(|item| matches!(item.id, Id::Page | Id::Power | Id::Back));
+        frame.filter(|item| near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
+    }
+
     /// The title, and the controls below the keyboard and the sounds.
     fn draw_shared(&self, pen: &Pen, view: View, area: Rect) {
         let theme = self.theme;
         if view == View::Settings {
-            return pen.path(include_str!("settings-title.txt"), (30.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
+            return pen.path(include_str!("settings-title.txt"), (84.0, 14.0), (106.0, 44.0), Fill::Color(theme.ink));
         }
-        self.draw_title(pen, theme);
-        let deck = rect(30.0, 447.0, 720.0, 62.0);
+        if view == View::Sounds {
+            // The name stays, and the way back takes the place of the logo.
+            for x in [84.0, 143.7] {
+                pen.path(include_str!("khot.txt"), (x, 10.5), (60.0, 44.0), Fill::Color(theme.ink));
+            }
+        } else {
+            self.draw_title(pen, theme);
+        }
+        let deck = rect(30.0, 471.0, 720.0, 62.0);
         pen.fill(deck.inset(0.0, 1.0, 0.0, -2.0), 12.0, Fill::Color(0x00000018));
         self.card(pen, deck, 12.0);
-        pen.text("Volume", rect(432.0, 457.0, 48.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
-        let percent = format!("{}%", self.settings.volume);
-        pen.text(&percent, rect(634.0, 457.0, 42.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+        if self.knob(view).is_none() {
+            pen.line(TABS[0].1, (468.0, 492.0), 1.0, theme.secondary, 1.5);
+            let percent = format!("{}%", self.settings.volume);
+            pen.text(&percent, rect(634.0, 481.0, 42.0, 42.0), 13.0, 400, Align::Left, theme.secondary);
+        }
 
-        let footer = |x, w, text: &str, align, value| pen.text(text, rect(x, 519.0, w, 20.0), 12.0, 400, align, value);
-        if let Some(notice) = &self.notice {
-            footer(30.0, 366.0, notice, Align::Left, theme.ink);
-        } else if let Some(app) = self.quiet_now() {
-            footer(30.0, 330.0, &format!("Staying quiet in {}.", app_label(app)), Align::Left, theme.secondary);
-        }
-        if self.settings.get(Flag::Shortcut) && self.shortcut_ready {
-            pen.outline(rect(540.0, 519.0, 72.0, 20.0), 5.0, theme.line, 1.0);
-            footer(400.0, 134.0, "Press", Align::Right, theme.secondary);
-            footer(540.0, 72.0, "Alt+Shift+K", Align::Center, theme.ink);
-            footer(612.0, 138.0, "to turn sounds on or off", Align::Right, theme.secondary);
-        }
         for item in self.items_of(view).iter().filter(|item| item.area.y > deck.y && near(item.id, item.area, area)) {
-            if matches!(item.id, Id::Previous | Id::Next | Id::Voice | Id::Play | Id::Volume | Id::Flag(_)) || view == View::Keys {
+            if matches!(item.id, Id::Previous | Id::Next | Id::Voice | Id::Play | Id::Favorites | Id::Volume | Id::Flag(_)) || view == View::Keys {
                 self.draw_item(pen, theme, item);
             }
         }
@@ -794,6 +877,10 @@ impl App {
     fn draw_title(&self, pen: &Pen, theme: &Theme) {
         let left = LOGO_TIME * (1.0 - self.logo_from);
         let value = self.glide(Part::Logo, Id::Logo, 1.0, (left * 1000.0) as u64, LOGO.inset(-6.0, -4.0, 0.0, 2.0));
+        self.draw_logo_name(pen, theme, value);
+    }
+
+    fn draw_logo_name(&self, pen: &Pen, theme: &Theme, value: f32) {
         // Everything below counts seconds, so the easing of the glide is taken back.
         let time = if value >= 1.0 { f32::MAX } else { LOGO_TIME * (1.0 - (1.0 - value).cbrt()) };
         let since = |start: f32, long: f32| ((time - start) / long).clamp(0.0, 1.0);
@@ -839,15 +926,16 @@ impl App {
             items.iter().filter(|item| fits(item.id) && near(item.id, item.area, area)).for_each(|item| self.draw_item(pen, theme, item));
         };
         match view {
-            View::Keys => {
-                self.draw_main(pen, theme, area);
-                draw(|id| matches!(id, Id::Key(_)));
-            }
+            View::Keys => self.draw_front(pen, theme, &items, area),
             View::Sounds => {
                 draw(|id| matches!(id, Id::Kind(_)));
                 self.draw_sounds(pen, theme, &items, area);
             }
             View::Settings => {
+                for (name, first) in GROUPS {
+                    let area = tab_area(first);
+                    pen.text(name, rect(area.x + 12.0, area.y - 24.0, area.w - 12.0, 20.0), 11.5, 600, Align::Left, theme.secondary);
+                }
                 draw(|id| matches!(id, Id::Tab(_)));
                 self.arriving(pen, |pen| {
                     self.draw_settings(pen, theme, area);
@@ -859,7 +947,7 @@ impl App {
 
     /// What a tab brought in rises into place.
     fn arriving(&self, pen: &Pen, draw: impl FnOnce(&Pen)) {
-        let fresh = self.glide(Part::Fresh, Id::Page, 1.0, 200, CONTENT.inset(-4.0, -4.0, -4.0, -110.0));
+        let fresh = self.glide(Part::Fresh, Id::Page, 1.0, 200, CONTENT.inset(-4.0, -4.0, -4.0, -90.0));
         pen.faded(fresh, || pen.shifted(0.0, 14.0 * (1.0 - fresh), || draw(pen)));
     }
 
@@ -874,33 +962,10 @@ impl App {
         pen.outline(area, radius, self.theme.line, 1.0);
     }
 
-    fn draw_main(&self, pen: &Pen, theme: &Theme, area: Rect) {
-        const CASE: &str = "M35,0 L685,0 Q708,0 709.5,24 L719,268 Q720,294 696,294 L24,294 Q0,294 1,268 L10.5,24 Q12,0 35,0 Z";
-        const WELL: &str = "M37,12 L683,12 Q697,12 697.5,26 L704.5,262 Q705,276 691,276 L29,276 Q15,276 15.5,262 L22.5,26 Q23,12 37,12 Z";
-        let size = (720.0, 294.0);
-        let (x, y) = BOARD;
-        // The soft shadow is outside the keys, so a moving key skips it.
-        if area.h > 70.0 {
-            for step in 1..=12 {
-                pen.line(CASE, (x, y + 20.0), 1.0, 0x00000006, step as f32 * 3.0);
-            }
-        }
-        pen.path(CASE, (x, y + 15.0), size, Fill::Color(theme.base));
-        pen.path(CASE, (x, y + 13.0), size, Fill::Color(theme.wall));
-        pen.path(CASE, (x, y), size, Fill::Down(theme.case, 0.4));
-        pen.line(CASE, (x, y), 1.0, theme.case_rim, 1.0);
-        pen.path(WELL, (x, y), size, Fill::Color(theme.key_well));
-        pen.line(WELL, (x, y), 1.0, theme.well_rim, 1.0);
-        let lamp = (LAMP.x + 9.0, LAMP.y + 9.0);
-        let glow = 0x18 + (self.ease(Part::Lamp, Id::Power, !self.pressed.is_empty(), 160, LAMP) * 48.0) as u32;
-        for radius in [5.0, 7.0, 9.0] {
-            pen.dot(lamp, radius, 0xff943a00 | glow);
-        }
-        pen.dot(lamp, 3.5, 0xffad3bff);
-        pen.dot(lamp, 1.8, 0xfff8d4ff);
-
-        let hint = self.hush().unwrap_or("Type anywhere to hear it, or tap a key.");
-        pen.text(hint, rect(30.0, 418.0, 720.0, 20.0), 13.0, 400, Align::Center, theme.secondary);
+    /// What the user has to know now.
+    fn news(&self) -> Option<String> {
+        let quiet = || self.quiet_now().map(|app| format!("Staying quiet in {}.", app_label(app)));
+        self.notice.clone().or_else(quiet)
     }
 
     fn draw_sounds(&self, pen: &Pen, theme: &Theme, items: &[Item], area: Rect) {
@@ -923,6 +988,9 @@ impl App {
                     pen.text(text, CONTENT, 13.0, 400, Align::Center, theme.secondary);
                 }
             });
+            if let Some(text) = self.news() {
+                draw_note(pen, theme, 412.0, &text);
+            }
             if let Some(thumb) = self.thumb(self.offset - late) {
                 pen.fill(rect(thumb.x, CONTENT.y, thumb.w, CONTENT.h), 3.0, Fill::Color(theme.line & 0xffffff00 | 0x60));
                 pen.fill(thumb, 3.0, Fill::Color(if self.active == Some(Id::Scroll) { theme.secondary } else { theme.hover_edge }));
@@ -937,10 +1005,26 @@ impl App {
             pen.text(title, text, 13.5, 600, Align::Left, theme.ink);
             pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
         };
+        for (title, card, _) in switch_cards(self.tab) {
+            pen.text(title, rect(card.x, card.y - 28.0, 300.0, 22.0), 14.0, 700, Align::Left, theme.ink);
+            self.card(pen, card, 12.0);
+            for row in 1..(card.h / FLAG_HEIGHT) as usize {
+                pen.fill(rect(card.x + 50.0, flag_area(card, row).y, card.w - 66.0, 1.0), 0.0, Fill::Color(theme.line));
+            }
+        }
         match self.tab {
             STROKES | POINTER => self.draw_stage(pen, theme, part),
+            LOOK => {
+                for (y, text) in [(82.0, "Look"), (280.0, "Keyboard")] {
+                    pen.text(text, rect(CONTENT.x, y, 200.0, 22.0), 14.0, 700, Align::Left, theme.ink);
+                }
+                titled(SIZE, 210.0, "Window size", if cfg!(windows) { "Or drag an edge of the window" } else { "Everything grows with it" });
+                let size = self.settings.size;
+                let chosen = (0..SIZES.len()).min_by_key(|&i| SIZES[i].1.abs_diff(size)).unwrap_or(0);
+                self.draw_segments(pen, theme, SIZE_CHOICES, Id::Size(0), (chosen as u32, SIZES.len()));
+            }
             APPEARANCE => {
-                for (y, text) in [(82.0, "Theme"), (304.0, "Background")] {
+                for (y, text) in [(82.0, "Theme"), (304.0, "Background")].into_iter().take(if cfg!(windows) { 2 } else { 1 }) {
                     pen.text(text, rect(CONTENT.x, y, 200.0, 22.0), 14.0, 700, Align::Left, theme.ink);
                 }
                 let row = rect(CONTENT.x, 430.0, CONTENT.w, 56.0);
@@ -959,10 +1043,10 @@ impl App {
                     QUIET_LIMIT => "The list is full. Click an app to remove it.",
                     _ => "KhotKhot is silent while one of these is in front",
                 };
-                titled(rect(CONTENT.x, CONTENT.y, CONTENT.w, 64.0), 290.0, "Quiet apps", detail);
+                titled(QUIET_LIST, 290.0, "Quiet apps", detail);
                 if self.settings.quiet.is_empty() {
                     let text = "No quiet apps yet. Use an app, then come back here to add it.";
-                    pen.text(text, rect(CONTENT.x, 160.0, CONTENT.w, 60.0), 13.0, 400, Align::Center, theme.secondary);
+                    pen.text(text, rect(CONTENT.x, QUIET_LIST.y + 70.0, CONTENT.w, 40.0), 13.0, 400, Align::Center, theme.secondary);
                 }
             }
             SCREENS => {
@@ -985,9 +1069,11 @@ impl App {
                 draw_logo(pen, (222.0, 97.0), 46.0);
                 let line = |x, y, text, size, weight, ink| pen.text(text, rect(x, y, 440.0, 24.0), size, weight, Align::Left, ink);
                 line(284.0, 97.0, concat!("KhotKhot ", env!("CARGO_PKG_VERSION")), 15.0, 700, theme.ink);
-                line(284.0, 119.0, "Keyboard sounds for every Windows program, built with Rust", 13.0, 400, theme.secondary);
+                line(284.0, 119.0, if cfg!(windows) { "Keyboard sounds for every Windows program, built with Rust" } else { "Keyboard sounds for every program, built with Rust" }, 13.0, 400, theme.secondary);
                 pen.path(HEART, (222.0, 215.0), (12.0, 11.0), Fill::Color(BRIGHT));
-                line(242.0, 208.0, "KhotKhot by", 13.0, 400, theme.secondary);
+                // Other fonts are wider, and must stay in front of the name.
+                let width = if cfg!(windows) { 440.0 } else { 72.0 };
+                pen.text("KhotKhot by", rect(242.0, 208.0, width, 24.0), 13.0, 400, Align::Left, theme.secondary);
                 self.card(pen, UPDATES, 12.0);
                 line(222.0, 269.0, "Updates", 13.5, 600, theme.ink);
                 pen.text(&update_text(), rect(222.0, 290.0, 344.0, 20.0), 12.0, 400, Align::Left, theme.secondary);
@@ -1001,21 +1087,14 @@ impl App {
                 pen.text(detail, rect(222.0, 344.0, 288.0, 20.0), 12.0, 400, Align::Left, theme.secondary);
                 self.draw_segments(pen, theme, MODES, Id::Updates(false), (self.settings.updates as u32, 2));
             }
-            _ => {
-                let mut rows = 6;
-                if self.tab == EXTRAS {
-                    rows = 4;
-                    let detail = match hook::locked() {
-                        0 => "Holds back every key for a minute while you wipe".into(),
-                        left => format!("Keys come back in {left} s, or when you click Unlock"),
-                    };
-                    titled(CLEAN, 360.0, "Clean the keyboard", &detail);
-                }
-                self.card(pen, rect(CONTENT.x, CONTENT.y, CONTENT.w, FLAG_HEIGHT * rows as f32), 12.0);
-                for i in 1..rows {
-                    pen.fill(rect(CONTENT.x + 16.0, flag_area(i).y, CONTENT.w - 32.0, 1.0), 0.0, Fill::Color(theme.line));
-                }
-            }
+            _ => {}
+        }
+        if self.tab == APP {
+            let detail = match hook::locked() {
+                0 => "Holds back every key for a minute while you wipe".into(),
+                left => format!("Keys come back in {left} s, or when you click Unlock"),
+            };
+            draw_row(pen, theme, clean_area(), BROOM, theme.secondary, "Clean the keyboard", &detail);
         }
     }
 
@@ -1036,20 +1115,11 @@ impl App {
     fn draw_steady(&self, pen: &Pen, theme: &Theme, item: &Item) {
         let area = item.area;
         let down = self.active == Some(item.id) && self.hover == Some(item.id);
-        let changing = if matches!(item.id, Id::Key(_)) { key_change(area) } else { area };
+        let changing = if matches!(item.id, Id::Key(_)) { key_change(0, area) } else { area };
         let hover = self.ease(Part::Hover, item.id, self.hover == Some(item.id), 120, changing);
         let edge = mix(theme.edge, theme.hover_edge, (hover * 256.0) as u32);
         let toggle = |on| self.ease(Part::Travel, item.id, on, 170, area);
-        let button = |area: Rect| -> Rect {
-            let face = area.inset(0.0, down as u32 as f32, 0.0, if down { 1.0 } else { 2.0 });
-            pen.fill(area.inset(0.0, 2.0, 0.0, 0.0), 7.0, Fill::Color(theme.rim));
-            pen.fill(area.inset(0.0, 1.0, 0.0, 1.0), 7.0, Fill::Color(theme.lip));
-            pen.fill(face, 7.0, Fill::Down(theme.face, 0.0));
-            pen.fill(face, 7.0, Fill::Color(0xffffff00 | (hover * 20.0) as u32));
-            pen.outline(face, 7.0, edge, 1.0);
-            pen.glint(face.inset(1.0, 1.0, 1.0, 1.0), 6.0, theme.glint);
-            face
-        };
+        let button = |area: Rect| draw_button(pen, theme, area, hover, down);
         match (item.id, item.kind) {
             (Id::Minimize | Id::Close, _) => {
                 let strength = (hover * 255.0) as u32;
@@ -1058,7 +1128,7 @@ impl App {
                 let ink = if self.in_front { theme.ink } else { theme.secondary };
                 let ink = if item.id == Id::Close { mix(ink, WHITE, strength) } else { ink };
                 let icon = if item.id == Id::Close { "M0,0 L10,10 M10,0 L0,10" } else { "M0,5 L10,5" };
-                pen.line(icon, (area.x + 18.0, area.y + 11.0), 1.0, ink, 1.1);
+                pen.line(icon, (area.x + 18.0, area.y + area.h / 2.0 - 5.0), 1.0, ink, 1.1);
             }
             (Id::Star(_), Kind::Switch(on)) => {
                 let ink = mix(theme.secondary, theme.ink, (hover * 256.0) as u32);
@@ -1082,13 +1152,12 @@ impl App {
                 pen.text("Stereo", area.inset(22.0, 0.0, -4.0, 0.0), 13.0, 400, Align::Left, theme.secondary);
             }
             (Id::Flag(flag), Kind::Switch(on)) => {
-                pen.fill(area.inset(6.0, 5.0, 6.0, 4.0), 8.0, Fill::Color(theme.line & 0xffffff00 | (hover * 80.0) as u32));
-                let text = rect(area.x + 16.0, area.y + 9.0, area.w - 90.0, 19.0);
+                pen.fill(area.inset(5.0, 5.0, 5.0, 4.0), 8.0, Fill::Color(theme.line & 0xffffff00 | (hover * 80.0) as u32));
+                let ink = mix(theme.secondary, theme.ink, (toggle(on) * 256.0) as u32);
                 let taken = flag == Flag::Shortcut && on && !self.shortcut_ready;
                 let detail = if taken { "Another app already uses this shortcut" } else { CHOICES[flag as usize].detail };
-                pen.text(&item.label, text, 13.5, 600, Align::Left, theme.ink);
-                pen.text(detail, text.inset(0.0, 20.0, 0.0, -18.0), 12.0, 400, Align::Left, theme.secondary);
-                draw_switch(pen, theme, rect(area.x + area.w - 60.0, area.y + 16.0, 44.0, 24.0), toggle(on), false);
+                draw_row(pen, theme, area, FLAG_ICONS[flag as usize], ink, &item.label, detail);
+                draw_switch(pen, theme, rect(area.x + area.w - 60.0, area.y + area.h / 2.0 - 12.0, 44.0, 24.0), toggle(on), false);
             }
             (Id::Kind(_) | Id::Tab(_), Kind::Tab(on)) => {
                 let lit = toggle(on);
@@ -1108,7 +1177,12 @@ impl App {
                     }
                     _ => {}
                 }
-                pen.text(&item.label, area.inset(left, 0.0, 34.0, 1.0), 13.0, if on { 600 } else { 400 }, Align::Left, ink);
+                let weight = if on { 600 } else { 400 };
+                pen.text(&item.label, area.inset(left, 0.0, 34.0, 1.0), 13.0, weight, Align::Left, ink);
+                if item.id == Id::Kind(FAVORITES) {
+                    let after = area.x + left + pen.measure(&item.label, 13.0, weight) + 7.0;
+                    pen.zoomed(after, area.y + area.h / 2.0 - 7.0, 0.8, || pen.path(STAR, (0.0, 0.0), (16.0, 16.0), Fill::Color(BRIGHT)));
+                }
             }
             (Id::Import, _) => {
                 pen.fill(area, 9.0, Fill::Color(theme.line & 0xffffff00 | (hover * 120.0) as u32));
@@ -1122,16 +1196,28 @@ impl App {
             }
             (Id::Listen(i), _) => {
                 let heard = self.is_heard(i);
+                let voice = &self.voices[i];
                 let lit = if heard { 256 } else { (hover * 256.0) as u32 };
                 let (x, y) = (area.x + 23.0, area.y + area.h / 2.0);
-                pen.dot((x, y), 12.0 + hover - down as u32 as f32 * 2.0, mix(theme.line, BRIGHT, lit));
-                let ink = mix(theme.ink, ON_ORANGE, lit);
-                if self.voices[i].away.is_some() {
-                    pen.line("M5,0 V7 M1.5,4 L5,7.5 8.5,4 M1,10.5 H9", (x - 5.0, y - 5.5), 1.0, ink, 1.5);
-                } else if heard {
-                    pen.fill(rect(x - 4.0, y - 4.0, 8.0, 8.0), 1.0, Fill::Color(ink));
-                } else {
-                    pen.path("M0,0 L8,4.5 0,9 Z", (x - 3.0, y - 4.5), (8.0, 9.0), Fill::Color(ink));
+                // The picture makes way for the button under the mouse, on the whole row.
+                let row = self.ease(Part::Hover, Id::Row(i), self.hover == Some(Id::Row(i)), 120, rect(area.x, area.y, ROW.w, ROW.h));
+                let seen = if heard || self.focus == Some(item.id) { 1.0 } else { hover.max(row) };
+                if seen < 1.0 {
+                    let draw = || draw_sound(pen, rect(x - 15.0, y - 15.5, 30.0, 30.6), &voice.name, voice.kind, 0.0, theme.dark);
+                    if seen > 0.0 { pen.faded(1.0 - seen, draw) } else { draw() }
+                }
+                if seen > 0.0 {
+                    pen.faded(seen, || {
+                        pen.dot((x, y), 12.0 + hover - down as u32 as f32 * 2.0, mix(theme.line, BRIGHT, lit));
+                        let ink = mix(theme.ink, ON_ORANGE, lit);
+                        if voice.away.is_some() {
+                            pen.line("M5,0 V7 M1.5,4 L5,7.5 8.5,4 M1,10.5 H9", (x - 5.0, y - 5.5), 1.0, ink, 1.5);
+                        } else if heard {
+                            pen.fill(rect(x - 4.0, y - 4.0, 8.0, 8.0), 1.0, Fill::Color(ink));
+                        } else {
+                            pen.path("M0,0 L8,4.5 0,9 Z", (x - 3.0, y - 4.5), (8.0, 9.0), Fill::Color(ink));
+                        }
+                    });
                 }
             }
             (Id::Row(i), Kind::Row(chosen)) => {
@@ -1196,6 +1282,32 @@ impl App {
                 let ink = mix(theme.secondary, theme.ink, (lit.max(hover) * 256.0) as u32);
                 pen.text(name, rect(area.x, area.y + area.h - 19.0, area.w, 19.0), 12.0, if on { 600 } else { 400 }, Align::Center, ink);
             }
+            (Id::Favorites, _) => {
+                let face = button(area);
+                let (x, y) = (face.x + face.w / 2.0, face.y + face.h / 2.0);
+                // A list with a star.
+                pen.line("M9.5,4.5 H18 M12,10 H18 M9.5,15.5 H18", (x - 10.0, y - 10.0), 1.0, theme.ink, 1.7);
+                pen.zoomed(x - 11.5, y - 6.0, 0.72, || pen.path(STAR, (0.0, 0.0), (16.0, 16.0), Fill::Color(BRIGHT)));
+            }
+            (Id::Look(_) | Id::Keyboard(_), Kind::Radio(on)) => {
+                let face = area.inset(0.0, 0.0, 0.0, 23.0);
+                let name = match item.id {
+                    Id::Keyboard(i) => {
+                        self.draw_small_keyboard(pen, theme, i as usize, face);
+                        KEYBOARDS[i as usize]
+                    }
+                    Id::Look(i) => {
+                        self.draw_look(pen, theme, i as usize, face);
+                        LOOKS[i as usize]
+                    }
+                    _ => return,
+                };
+                pen.outline(face, 8.0, mix(theme.edge, theme.ink, (hover * 180.0) as u32), 1.0);
+                let lit = toggle(on);
+                pen.outline(face.inset(-4.0, -4.0, -4.0, -4.0), 11.0, BRIGHT & 0xffffff00 | (lit * 255.0) as u32, 2.0);
+                let ink = mix(theme.secondary, theme.ink, (lit.max(hover) * 256.0) as u32);
+                pen.text(name, rect(area.x, area.y + area.h - 18.0, area.w, 18.0), 12.5, if on { 600 } else { 400 }, Align::Center, ink);
+            }
             (Id::Update, _) => {
                 // Orange once there is something to gain.
                 let calls = matches!(update::state(), State::Found(_) | State::Ready(_));
@@ -1207,7 +1319,7 @@ impl App {
                 let ink = if calls { ON_ORANGE } else { theme.ink };
                 pen.text(&item.label, face.inset(8.0, 0.0, 8.0, 1.0), 13.0, if calls { 600 } else { 500 }, Align::Center, ink);
             }
-            (Id::Dial(_) | Id::Choice(..) | Id::Updates(_) | Id::Turn(_) | Id::Part(_) | Id::Paint(_) | Id::Shade(_) | Id::Square | Id::Spot | Id::Replay, _) => {
+            (Id::Dial(_) | Id::Choice(..) | Id::Updates(_) | Id::Size(_) | Id::Turn(_) | Id::Part(_) | Id::Paint(_) | Id::Shade(_) | Id::Square | Id::Spot | Id::Replay, _) => {
                 self.draw_stage_item(pen, theme, item, hover, toggle);
             }
             (_, Kind::Slider(value, least, most)) => {
@@ -1223,11 +1335,7 @@ impl App {
             }
             (Id::Play, _) => {
                 let playing = self.is_heard(self.voice);
-                let face = area.inset(0.0, (down || playing) as u32 as f32, 0.0, if down || playing { 1.0 } else { 2.0 });
-                pen.fill(area.inset(0.0, 2.0, 0.0, 0.0), 7.0, Fill::Color(0xac3908ff));
-                pen.fill(face, 7.0, Fill::Down(ORANGE, 0.0));
-                pen.outline(face, 7.0, 0xd5551dff, 1.0);
-                pen.glint(face.inset(1.0, 1.0, 1.0, 1.0), 6.0, 0xffffff55);
+                let face = draw_orange(pen, area, 0.0, down || playing);
                 let (x, y) = (face.x + 16.0, face.y + 14.0);
                 if playing {
                     pen.fill(rect(x, y, 10.0, 10.0), 0.0, Fill::Color(ON_ORANGE));
@@ -1236,12 +1344,13 @@ impl App {
                 }
             }
             (Id::Logo, _) => {}
-            (Id::Previous | Id::Next | Id::Page, _) => {
+            (Id::Previous | Id::Next | Id::Page | Id::Back, _) => {
                 let face = button(area);
                 let icon = match item.id {
+                    Id::Back => "M17 10H3m6-6-6 6 6 6",
                     Id::Previous => "M12.5,5 L7.5,10 12.5,15",
                     Id::Next => "M7.5,5 L12.5,10 7.5,15",
-                    _ if self.view == View::Settings => "M17 10H3m6-6-6 6 6 6",
+                    _ if self.view == View::Settings && self.shown.get().is_none() => "M17 10H3m6-6-6 6 6 6",
                     _ => "M2,6H9M15,6H18M12,3V9M2,14H5M11,14H18M8,11V17",
                 };
                 let at = (face.x + face.w / 2.0 - 10.0, face.y + face.h / 2.0 - 10.0);
@@ -1268,7 +1377,7 @@ impl App {
                 pen.outline(area, 9.0, theme.hover_edge & 0xffffff00 | (hover * 255.0) as u32, 1.0);
                 pen.text(&app_label(&self.settings.quiet[i]), area.inset(16.0, 0.0, 110.0, 1.0), 13.0, 600, Align::Left, theme.ink);
                 pen.text("Remove", area.inset(area.w - 110.0, 0.0, 38.0, 1.0), 12.0, 400, Align::Right, ink);
-                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w - 26.0, area.y + 15.0), 1.0, ink, 1.4);
+                pen.line("M0,0 L8,8 M8,0 L0,8", (area.x + area.w - 26.0, area.y + area.h / 2.0 - 4.0), 1.0, ink, 1.4);
             }
             (Id::Key(scan), _) => {
                 // The website's timing, with a slower return.
@@ -1401,6 +1510,24 @@ fn draw_logo_at(pen: &Pen, (x, y): (f32, f32), size: f32, travel: f32, waves: [f
     }
 }
 
+/// The sign on the command key of a Mac.
+pub const COMMAND: &str = "M7,7 H13 V13 H7 Z M7,7 H5 Q3,7 3,5 3,3 5,3 7,3 7,5 V7 M13,7 V5 Q13,3 15,3 17,3 17,5 17,7 15,7 H13 M13,13 H15 Q17,13 17,15 17,17 15,17 13,17 13,15 V13 M7,13 V15 Q7,17 5,17 3,17 3,15 3,13 5,13 H7";
+
+/// What a Mac writes on the keys that have more than a letter. Backspace is called delete there, and Enter return.
+fn mac_word(name: &str) -> Option<&'static str> {
+    let word = match name {
+        _ if !keys::MAC => return None,
+        "ctrlLeft" | "ctrlRight" => "control",
+        "optionLeft" | "optionRight" => "option",
+        "command" | "commandRight" => "command",
+        "backspace" => "delete",
+        "enter" => "return",
+        "capsLock" => "caps lock",
+        _ => return None,
+    };
+    Some(word)
+}
+
 fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover: f32) {
     let (cap, ink) = match name {
         "enter" | "backspace" => (&ACCENT_CAP, 0xfff6e6ff),
@@ -1421,15 +1548,33 @@ fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover
         pen.fill(face, 7.0, Fill::Color(0xffffff00 | (hover * 24.0) as u32));
         pen.glint(face, 7.0, theme.key_glint);
 
+        draw_legend(pen, name, face, ink, Some(theme.home));
+    });
+}
+
+/// What is written on a key. `home` colors the bars on F and J.
+fn draw_legend(pen: &Pen, name: &str, face: Rect, ink: u32, home: Option<u32>) {
         let icon = match name {
+            "enter" | "backspace" if keys::MAC => "",
             "enter" => "M17 4v8H4.5M8 7l-5 5 5 5",
             "backspace" => "M7 4H18V16H7L1.5 10ZM10 8l4 4m0-4-4 4",
+            "ctrlLeft" | "ctrlRight" if keys::MAC => "M5 12l5-5 5 5",
+            "optionLeft" | "optionRight" if keys::MAC => "M3 5h4.5l5 10H17M12.5 5H17",
+            "command" | "commandRight" if keys::MAC => COMMAND,
             "arrLeft" => "M17 10H3m6-6-6 6 6 6",
             "arrRight" => "M3 10h14m-6-6 6 6-6 6",
             "arrUp" => "M10 17V3m-6 6 6-6 6 6",
             "arrDown" => "M10 3v14m-6-6 6 6 6-6",
             _ => "",
         };
+        if let Some(word) = mac_word(name) {
+            // As on the real ones: the word below its sign.
+            if !icon.is_empty() {
+                pen.line(icon, (face.x + face.w / 2.0 - 6.0, face.y + 1.5), 0.6, ink, 1.5);
+            }
+            let line = if icon.is_empty() { face } else { face.inset(0.0, 12.0, 0.0, 0.0) };
+            return pen.text(word, line, 9.5, 600, Align::Center, ink);
+        }
         if !icon.is_empty() {
             let at = (face.x + face.w / 2.0 - 9.0, face.y + face.h / 2.0 - 9.0);
             return pen.line(icon, at, 0.9, ink, 1.7);
@@ -1439,32 +1584,21 @@ fn draw_key(pen: &Pen, theme: &Theme, name: &str, area: Rect, travel: f32, hover
             "shiftLeft" | "shiftRight" => ("shift", 11.0, 600),
             "ctrlLeft" | "ctrlRight" => ("ctrl", 11.0, 600),
             "optionLeft" | "optionRight" => ("alt", 11.0, 600),
-            "command" => ("win", 11.0, 600),
+            "command" | "commandRight" => (if cfg!(windows) { "win" } else { "super" }, 11.0, 600),
             "space" => return,
             "-" => ("−", 15.0, 700),
             _ if name.len() > 1 => (name, 11.0, 600),
             _ => (name, 15.0, 700),
         };
         pen.text(&if name.len() == 1 { text.to_uppercase() } else { text.into() }, face, size, weight, Align::Center, ink);
-        if name == "f" || name == "j" {
-            pen.fill(rect(face.x + face.w / 2.0 - 4.5, face.y + face.h - 3.0, 9.0, 1.0), 0.0, Fill::Color(theme.home));
+        if let Some(home) = home.filter(|_| name == "f" || name == "j") {
+            pen.fill(rect(face.x + face.w / 2.0 - 4.5, face.y + face.h - 3.0, 9.0, 1.0), 0.0, Fill::Color(home));
         }
-    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_fit_the_board_without_overlap() {
-        let keys = board_keys();
-        assert_eq!(keys.len(), 77);
-        for (i, a) in keys.iter().enumerate() {
-            assert!(a.area.x > BOARD.0 && a.area.x + a.area.w < BOARD.0 + 720.0, "{}", a.name);
-            assert!(keys[i + 1..].iter().all(|b| !a.area.touches(&b.area)), "{}", a.name);
-        }
-    }
 
     #[test]
     fn every_theme_is_readable() {
@@ -1489,6 +1623,10 @@ mod tests {
             for back in [theme.paper, theme.panel, theme.face[0].1, theme.face[1].1, chosen_row(theme)] {
                 assert!(contrast(theme.secondary, back) >= 4.5, "{name} secondary on {back:x}: {}", contrast(theme.secondary, back));
             }
+            for part in ["k", "tab"] {
+                let (tile, ink) = looks::tile(theme, part);
+                assert!(contrast(ink, tile) >= 4.5, "{name} tile {part}: {}", contrast(ink, tile));
+            }
             for stop in theme.key.top.iter().chain(theme.modifier.top) {
                 assert!(contrast(theme.ink, stop.1) >= 4.5, "{name} legend on {:x}: {}", stop.1, contrast(theme.ink, stop.1));
             }
@@ -1497,7 +1635,7 @@ mod tests {
 
     #[test]
     fn volume_follows_the_mouse() {
-        assert_eq!([0.0, VOLUME.x + VOLUME.w / 2.0, WIDTH].map(|x| slider_at(Id::Volume, x)), [0, 100, 200]);
+        assert_eq!([0.0, VOLUME.x + VOLUME.w / 2.0, WIDTH].map(|x| value_at(VOLUME, 0.0, 200.0, x)), [0, 100, 200]);
         assert_eq!([0.0, TINT.x + TINT.w / 2.0, WIDTH].map(|x| slider_at(Id::Tint, x)), [LEAST_TINT, 70, 100]);
         assert_eq!([0.0, CORNERS.x + CORNERS.w / 2.0, WIDTH].map(|x| slider_at(Id::Corners, x)), [0, LARGEST / 2, LARGEST]);
     }

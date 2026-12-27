@@ -3,10 +3,9 @@
 use crate::dials::{Dial, Dials};
 use crate::draw::{Fill, Pen, Tools, rect};
 use crate::layer::Layer;
-use std::mem::size_of;
 use std::time::Instant;
 use windows::Win32::Foundation::POINT;
-use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 /// How long a click spreads, in seconds.
 const SPREAD: f32 = 0.5;
@@ -139,12 +138,8 @@ impl Pointer {
 
     /// Keeps the picture around the mouse. Programs that hide the mouse hide this too.
     pub fn follow(&self) {
-        let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
-        if unsafe { GetCursorInfo(&mut info) }.is_ok() && info.flags.0 & CURSOR_SHOWING.0 != 0 {
-            self.layer.place(info.ptScreenPos.x - self.half, info.ptScreenPos.y - self.half);
-        } else {
-            self.layer.place(-30_000, -30_000);
-        }
+        let (x, y) = crate::layer::pointer().unwrap_or((-30_000, -30_000));
+        self.layer.place(x - self.half, y - self.half);
     }
 
     /// Draws the next frame. Returns whether more frames are needed.

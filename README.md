@@ -5,13 +5,13 @@
   <img src="docs/readme/icon.png" alt="KhotKhot logo" width="96" height="96">
   <h1>KhotKhot</h1>
   <p>
-    Mechanical keyboard sounds for every Windows program.
-    <br />One file, 201 sounds, and it lives quietly in the tray.
+    Mechanical keyboard sounds for every program, on Windows, Mac and Linux.
+    <br />201 sounds inside, and it lives quietly in the tray.
   </p>
   <p>
     <a href="https://github.com/genway/khotkhot/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/genway/khotkhot?label=release&style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
     <a href="https://github.com/genway/khotkhot/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/genway/khotkhot/total?label=downloads&style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
-    <a href="#getting-started"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-ff5a14?style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
+    <a href="#getting-started"><img alt="Windows, Mac and Linux" src="https://img.shields.io/badge/for-windows%20%7C%20mac%20%7C%20linux-ff5a14?style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
     <a href="#build-from-source"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-rust-ff5a14?style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
     <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff5a14?style=flat-square&labelColor=1c1b1a&color=ff5a14"></a>
   </p>
@@ -25,7 +25,7 @@
 
 <br />
 
-<img src="docs/readme/banner.png" alt="The KhotKhot window with its drawn keyboard" width="100%">
+<img src="docs/readme/banner.png" alt="The KhotKhot window with pictures of switches, a volume knob and its drawn keyboard" width="100%">
 
 <details>
   <summary>Table of contents</summary>
@@ -54,7 +54,7 @@
 
 KhotKhot (খটখট, the Bangla word for a clatter) gives the keyboard you already own the sound of one you wish you had. Type in any program and hear a Cherry MX, a Topre or an old typewriter.
 
-It is a native Windows app written in Rust. There is no installer, no account and no background service. Every sound is inside one file, so it works without the internet.
+It is a native app written in Rust, for Windows, Mac and Linux. There is no account and no background service. Every sound is inside, so it works without the internet.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -93,7 +93,7 @@ It is a native Windows app written in Rust. There is no installer, no account an
     </tr>
     <tr>
       <td><b>Mouse cursors</b></td>
-      <td>18 cursors in any size and color, in all of Windows.</td>
+      <td>18 cursors in any size and color. Only on Windows.</td>
     </tr>
     <tr>
       <td><b>Smart silence</b></td>
@@ -105,7 +105,7 @@ It is a native Windows app written in Rust. There is no installer, no account an
     </tr>
     <tr>
       <td><b>Themes</b></td>
-      <td>Eight themes, with Mica and Acrylic on Windows 11.</td>
+      <td>Three looks, four keyboards and 11 themes, with Mica and Acrylic on Windows 11.</td>
     </tr>
     <tr>
       <td><b>Keyboard cleaning</b></td>
@@ -117,7 +117,7 @@ It is a native Windows app written in Rust. There is no installer, no account an
     </tr>
     <tr>
       <td><b>Updates</b></td>
-      <td>Check for a new version in the app, or let it install new versions by itself.</td>
+      <td>Check for a new version in the app. On Windows it can also install new versions by itself.</td>
     </tr>
     <tr>
       <td><b>Accessible</b></td>
@@ -160,9 +160,9 @@ Packs that recorded the release of a key play that too, so a slow press sounds l
 
 ### Stereo by key
 
-Keys on the left play from the left, and keys on the right from the right. **Room sound** adds the soft echo of a desk and a room.
+Turn on **Stereo**, and keys on the left play from the left, and keys on the right from the right. **Room sound** adds the soft echo of a desk and a room.
 
-Turn on **Mouse sounds** under **Extras**, and the mouse joins in, from wherever the pointer is on the screen. The left, right, middle, back and forward buttons and the wheel each have their own recording of a Razer Orochi V2.
+Turn on **Mouse sounds** under **Effects**, and the mouse joins in, from wherever the pointer is on the screen. The left, right, middle, back and forward buttons and the wheel each have their own recording of a Razer Orochi V2.
 
 The volume knob of a keyboard sounds like a knob, not like a key.
 
@@ -180,13 +180,13 @@ Teaching, recording or streaming? KhotKhot can show the keys that you press as k
 - **Keys**: everything or only shortcuts, words or symbols, a plus sign between keys, and mouse clicks too
 - **Motion**: five animations from any side and to any side, what a key does on each press and how strongly, their speed, how long keys stay, and how many are shown at once
 
-**Mouse** puts a shape around the pointer, and each click spreads like a ripple. It can also change the cursor itself, in all of Windows: 18 cursors in any size and color. Your old cursor comes back when you turn this off or quit.
+**Mouse** puts a shape around the pointer, and each click spreads like a ripple. On Windows it can also change the cursor itself: 18 cursors in any size and color. Your old cursor comes back when you turn this off or quit.
 
 > Keys stay hidden while the cursor is in a password field, or while Windows asks for a PIN. This works in programs that mark their password fields, as browsers do.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-<img src="docs/readme/quiet.png" alt="The Extras and Quiet apps settings" width="100%">
+<img src="docs/readme/quiet.png" alt="The Quiet settings" width="100%">
 
 ### Smart silence
 
@@ -210,36 +210,87 @@ Record your own keyboard, or bring a sound pack made for [Mechvibes](https://mec
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-<img src="docs/readme/themes.png" alt="The keyboard in eight themes" width="100%">
+<img src="docs/readme/themes.png" alt="The window in nine themes, with different looks and keyboards" width="100%">
 
 ### Themes
 
-Light, Dark, Dark Grey, Midnight, Forest, Mocha, Rose and Sky, or let KhotKhot follow Windows. The window can also be see-through, with Mica, Mica Alt or Acrylic.
+Choose one of three looks: **Classic** is only the keyboard, **Switches** adds a picture of each sound, and **Studio** adds a volume knob too. Each goes with four keyboards and every theme.
+
+Light, Dark, Dark Grey, Midnight, Forest, Mocha, Rose, Sky, Steel, Black and Azure, or let KhotKhot follow your system. On Windows 11, the window can also be see-through, with Mica, Mica Alt or Acrylic.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Getting started
 
-> [!IMPORTANT]
-> KhotKhot needs 64-bit Windows 10 or 11. It was tested on Windows 11. Mica and Acrylic need Windows 11 22H2 or later.
-
 ### Download (recommended)
 
-1. Download `KhotKhot.exe` from the [latest release](https://github.com/genway/khotkhot/releases/latest).
-2. Put it in a folder where it can stay, and double-click it.
-3. Type in any program.
+Get the file for your computer from the [latest release](https://github.com/genway/khotkhot/releases/latest).
 
-> [!NOTE]
-> Windows may show a warning the first time, because the file is not signed with a paid certificate. Choose **More info**, then **Run anyway**. Some antivirus programs also warn about any app that listens to the keyboard.
+| System | File | Needs |
+| --- | --- | --- |
+| Windows | `KhotKhot.exe` | 64-bit Windows 10 or 11 |
+| Windows on ARM | `KhotKhot-arm64.exe` | Windows 11 |
+| Mac | `KhotKhot.dmg` | macOS 11 or later, with an Apple or Intel chip. Tested on macOS 15 |
+| Ubuntu, Debian, Mint | `khotkhot_…_amd64.deb` or `…_arm64.deb` | Ubuntu 22.04, Debian 12 or later |
+| Fedora, openSUSE | `khotkhot-…x86_64.rpm` or `…aarch64.rpm` | glibc 2.35 or later |
+| Any other Linux | `khotkhot-…x86_64.flatpak` or `…aarch64.flatpak` | [Flatpak](https://flatpak.org/setup/) |
+
+<details open>
+<summary><b>Windows</b></summary>
+<br />
+
+Put the file in a folder where it can stay, double-click it, and type in any program.
+
+Windows may show a warning the first time, because the file is not signed with a paid certificate. Choose **More info**, then **Run anyway**. Some antivirus programs also warn about any app that listens to the keyboard.
+
+</details>
+
+<details>
+<summary><b>Mac</b></summary>
+<br />
+
+1. Open `KhotKhot.dmg` and drag KhotKhot to Applications.
+2. Open it. The Mac refuses the first time, because the app is not signed with a paid Apple account. Go to **System Settings > Privacy & Security**, and choose **Open Anyway**.
+3. Allow KhotKhot under **Privacy & Security > Input Monitoring**, or it cannot hear your keys.
+
+KhotKhot lives in the menu bar. **Clean the keyboard** also needs **Privacy & Security > Accessibility**.
+
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+<br />
+
+```sh
+sudo apt install ./khotkhot_*.deb       # Ubuntu, Debian, Mint
+sudo dnf install ./khotkhot-*.rpm       # Fedora
+flatpak install ./khotkhot-*.flatpak    # any other
+```
+
+**With X11**, it works at once.
+
+**With Wayland**, no program may hear keys that are typed in others. Give yourself permission to read the keyboard once, then sign out and in again:
+
+```sh
+sudo usermod -aG input $USER
+```
+
+> Every program that you start can then read the keyboard. Take it back with `sudo gpasswd -d $USER input`.
+
+GNOME shows tray icons only with an extension such as [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/), which Ubuntu already has. Without it, start KhotKhot again to bring its window back.
+
+</details>
 
 <details>
 <summary><b>Check your download</b></summary>
 <br />
 
-Compare this with the SHA-256 in the release notes:
+Compare one of these with the SHA-256 in the release notes:
 
-```powershell
-Get-FileHash .\KhotKhot.exe
+```sh
+Get-FileHash .\KhotKhot.exe      # Windows
+shasum -a 256 KhotKhot.dmg       # Mac
+sha256sum khotkhot*              # Linux
 ```
 
 </details>
@@ -248,9 +299,14 @@ Get-FileHash .\KhotKhot.exe
 <summary><b>Uninstall</b></summary>
 <br />
 
-1. Turn off **Start with Windows** in the settings, then right-click the tray icon and quit.
-2. Delete `KhotKhot.exe`.
-3. To remove your choices and added sounds too, delete the folder `%LOCALAPPDATA%\KhotKhot` and the registry key `HKEY_CURRENT_USER\Software\KhotKhot`.
+Turn off starting with the system in **Settings > General**, quit from the tray icon, and delete the app or remove the package. Your choices and added sounds stay here until you delete them:
+
+| System | Place |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\KhotKhot`, and the registry key `HKEY_CURRENT_USER\Software\KhotKhot` |
+| Mac | `~/Library/Application Support/khotkhot` |
+| Linux | `~/.config/khotkhot` and `~/.local/share/khotkhot` |
+| Flatpak | `~/.var/app/io.github.genway.khotkhot` |
 
 </details>
 
@@ -262,9 +318,11 @@ Get-FileHash .\KhotKhot.exe
    git clone https://github.com/genway/khotkhot.git
    cd khotkhot
    ```
-3. Build the app, which goes to `dist\KhotKhot.exe`.
-   ```bat
-   build.cmd
+3. Build the app.
+   ```sh
+   build.cmd                                      # Windows: dist\KhotKhot.exe
+   cargo build --release && linux/bundle.sh dist  # Linux: .deb and .rpm
+   mac/bundle.sh dist                             # Mac: .app and .dmg, see the file for what to build first
    ```
 
 <details>
@@ -289,6 +347,7 @@ build.cmd https://github.com/you/your-repo/releases/download/v1/
 | --- | --- |
 | `src/main.rs` | The window, the tray icon and what each control does |
 | `src/ui.rs`, `src/draw.rs`, `src/motion.rs` | Layout, drawing with Direct2D, and animation |
+| `src/ui/looks.rs` | The looks and keyboards, and the picture of each sound |
 | `src/ui/menu.rs` | The menu of the tray icon |
 | `src/strokes.rs`, `src/pointer.rs`, `src/layer.rs` | Keys and the mouse highlight on the screen |
 | `src/cursor.rs` | The mouse cursors |
@@ -299,6 +358,8 @@ build.cmd https://github.com/you/your-repo/releases/download/v1/
 | `src/library.rs`, `src/mechvibes.rs` | Added sounds and Mechvibes packs |
 | `src/watch.rs`, `src/front.rs` | Calls, music, headphones, quiet apps and password fields |
 | `src/settings.rs`, `src/access.rs`, `src/corners.rs` | Saved choices, screen readers and rounded screen corners |
+| `port/`, `src/unix/`, `src/*/unix.rs` | What stands in for Windows on Mac and Linux |
+| `mac/`, `linux/` | Icons and packages |
 | `packs/`, `sounds/` | The recordings |
 
 </details>
@@ -314,6 +375,8 @@ build.cmd https://github.com/you/your-repo/releases/download/v1/
 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>PgUp</kbd> | Goes to the one before |
 | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> | Shows keystrokes on the screen, or hides them |
 
+On a Mac, these are <kbd>⌥</kbd> <kbd>⇧</kbd> with the same keys, and the drawn keyboard has the keys of a Mac.
+
 Click the tray icon to open the window. Right-click it for a menu with the switch, the volume and every sound by type. Closing the window leaves KhotKhot running. The mouse wheel changes the volume over its slider, and the sound over the keyboard's name.
 
 <details>
@@ -322,35 +385,39 @@ Click the tray icon to open the window. Right-click it for a menu with the switc
 
 | Setting | At first | What it does |
 | --- | --- | --- |
-| **Sound** | | |
-| Stereo | On | Wide sound that fills both speakers |
-| Room sound | On | The soft echo of a real desk and room |
+| **Effects** | | |
+| Stereo | Off | Wide sound that fills both speakers |
+| Room sound | Off | The soft echo of a real desk and room |
 | Follow key position | On | Left keys play left, right keys play right. Needs **Stereo** |
 | Vary every press | Off | Each press sounds a little different |
 | Key release sounds | On | The second click when a key comes back up |
-| Even loudness | On | Makes all keyboards about equally loud |
-| **Keystrokes** | Off | Shows pressed keys on the screen. Its page has five parts, for style, colors, place, keys and motion |
-| **Mouse** | Off | A shape around the pointer, with ripples on clicks. Under **Cursor**, another cursor for all of Windows |
-| **Appearance** | | |
-| Theme | Follows Windows | One of eight themes |
-| Background | Solid | Solid, Mica, Mica Alt or Acrylic. The last three also need **Transparency effects** in the Windows color settings |
-| Tint | 70% | How much of the theme's color covers the background |
-| **App** | | |
-| Start with Windows | Off | Opens quietly in the tray |
-| Minimize to the tray | On | Leaves the taskbar free |
-| Keep running when closed | On | Quit from the tray icon instead |
-| Keyboard shortcuts | On | The four shortcuts above |
-| Mute the Windows error sound | On | No ding when there is nowhere to type. It mutes the whole Windows warning beep while KhotKhot is on, and restores it when you pause or quit |
-| Quiet in password fields | Off | Stays silent while you type a password |
-| **Extras** | | |
+| Even loudness | Off | Makes all keyboards about equally loud |
 | Mouse sounds | Off | Buttons and wheel, from their place on the screen |
+| **Quiet** | | |
 | Only with headphones | Off | Silent while the sound goes to speakers. Some computers report wired headphones as speakers |
 | Quiet during calls | Off | Silent while an app uses the microphone. Apps that always record keep KhotKhot silent too |
 | Quiet while music plays | Off | Silent during songs and videos |
+| Quiet in password fields | Off | Stays silent while you type a password |
+| Quiet apps | None | Up to eight apps where KhotKhot is silent |
+| **Keystrokes** | Off | Shows pressed keys on the screen. Its page has five parts, for style, colors, place, keys and motion |
+| **Mouse** | Off | A shape around the pointer, with ripples on clicks. Under **Cursor**, another cursor for all of Windows. In Wayland, the shape cannot follow the mouse over most programs |
+| **Look** | | |
+| Look | Switches | Classic, Switches or Studio |
+| Keyboard | Console | Classic, Console, Booth or Stage |
+| Window size | Medium | Small, Medium or Large. On Windows, dragging an edge sets any size |
+| **Theme** | | |
+| Theme | Follows the system | One of 11 themes |
+| Background (Windows) | Solid | Solid, Mica, Mica Alt or Acrylic. The last three also need **Transparency effects** in the Windows color settings |
+| Tint | 40% | How much of the theme's color covers the background |
+| **Corners** | 10 pixels | Rounds the corners of every screen by up to 40 pixels. 0 turns it off |
+| **General** | | |
+| Start with Windows, or at sign-in | Off | Opens quietly in the tray |
+| Minimize to the tray | On | Leaves the taskbar free |
+| Keep running when closed | On | Quit from the tray icon instead |
+| Keyboard shortcuts | On | The four shortcuts above |
+| Mute the Windows error sound (Windows) | On | No ding when there is nowhere to type. It mutes the whole Windows warning beep while KhotKhot is on, and restores it when you pause or quit |
 | Clean the keyboard | | Holds back every key for a minute, or until you click **Unlock**. The mouse keeps working |
-| **Quiet apps** | None | Up to eight apps where KhotKhot is silent |
-| **Screen** | Off | Rounds the corners of every screen by up to 40 pixels |
-| **About**, updates | Manual | **Check for updates** looks for a new version now. **Automatic** looks once a day, and restarts while you are away |
+| **About**, updates | Manual | **Check for updates** looks for a new version now. **Automatic** looks once a day. On Windows it restarts while you are away, and on Mac and Linux it tells you |
 
 </details>
 
@@ -363,10 +430,10 @@ To play a sound, KhotKhot has to know which key you press. It uses the key's cod
 - It never saves or sends what you type.
 - It has no account, no ads and no tracking.
 - The app in the release uses the internet only for updates: when you click **Check for updates**, or once a day if you choose **Automatic**. It asks GitHub for the newest version and sends nothing about you. Links on the About page open in your browser.
-- **Quiet during calls** asks Windows whether a microphone is in use. It never listens to it.
+- **Quiet during calls** asks the system whether a microphone is in use. It never listens to it.
 - Your choices stay on your computer.
 
-The code that listens is short: [src/hook.rs](src/hook.rs).
+The code that listens is short: [src/hook.rs](src/hook.rs) for Windows, [hear.rs](port/src/linux/hear.rs) for Linux and [hear.rs](port/src/mac/hear.rs) for Mac.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -392,6 +459,6 @@ KhotKhot is made by [GenWay](https://github.com/GenWay), with thanks to:
 | [Arco](https://github.com/Gleptech/Arco) by Gleptech | The idea of rounded screen corners |
 | Everyone on [Freesound](https://freesound.org) | More than half of the library |
 
-[NOTICE.md](NOTICE.md) names the author and license of every recording, and [THIRD-PARTY.txt](THIRD-PARTY.txt) those of the Rust libraries.
+[NOTICE.md](NOTICE.md) names the author and license of every recording, and [THIRD-PARTY.txt](THIRD-PARTY.txt) those of the Rust libraries, with [another list](port/THIRD-PARTY.txt) for Mac and Linux.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

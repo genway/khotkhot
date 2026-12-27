@@ -14,7 +14,7 @@ pub const KINDS: [&str; 11] =
 /// The type of everything that the user adds.
 pub const MINE: usize = KINDS.len() - 1;
 /// The sound of the first start. It is always inside the app.
-pub const FIRST: &str = "cherry-mx-black-abs";
+pub const FIRST: &str = "rainy-75";
 /// No pack or sound file comes near this size.
 const LARGEST: u64 = 64 << 20;
 

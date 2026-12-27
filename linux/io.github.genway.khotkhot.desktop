@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KhotKhot
+Comment=Keyboard sounds for every program
+Exec=khotkhot
+Icon=io.github.genway.khotkhot
+Categories=AudioVideo;Audio;Utility;
+Keywords=keyboard;typing;mechanical;sound;keystroke;
+StartupWMClass=KhotKhot
+SingleMainWindow=true
