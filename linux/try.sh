@@ -29,6 +29,8 @@ rests() {
 }
 click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool click 1; sleep "${3:-0.7}"; }
 
+# The places of the clicks below are for the small window.
+mkdir -p "$HOME/.config/khotkhot"; echo '{"Size": 100}' > "$HOME/.config/khotkhot/settings.json"
 "$program" > "$out/app.log" 2>&1 & app=$!
 sleep 4
 picture 1-start
@@ -57,13 +59,24 @@ check "typing in another program is heard" $([ "$typed" -gt 1000 ] && echo 1 || 
 xdotool windowactivate "$window"; sleep 0.5
 xdotool keydown k; sleep 0.25; picture 2-key; xdotool keyup k
 click $((X + 645)) $((Y + 68)) 1; picture 3-settings
-page() { click $((X + 110)) $((Y + 114 + 17 + 36 * $1)); }
-page 1; click $((X + 720)) $((Y + 140)) 1; picture 4-strokes
+# Pages are below each other, under the names of their groups.
+page() { local at=(154 187 254 287 354 387 420 487 520); click $((X + 110)) $((Y + ${at[$1]})); }
+page 2; click $((X + 720)) $((Y + 140)) 1; picture 4-strokes
 (xdotool keydown ctrl; sleep 0.2; xdotool key c; sleep 0.2; xdotool keyup ctrl) & sleep 1.0; picture 5-shown; wait $! 2>/dev/null
 rests "with keys on the screen"
-page 2; click $((X + 720)) $((Y + 140)) 1; picture 6-pointer
+page 3; click $((X + 720)) $((Y + 140)) 1; picture 6-pointer
 rests "with a mouse highlight"
-for n in 3 4 5 7 8; do page $n; picture 7-page$n; done
+for n in 0 1 4 5 6 7 8; do page $n; picture 7-page$n; done
+# Each look with another keyboard, and the window's sizes.
+look() { page 4; click $((X + 292 + 186 * $1)) $((Y + 220)); click $((X + 269 + 139 * $2)) $((Y + 383)); }
+for n in 0 1 2; do look $n $n; click $((X + 50)) $((Y + 68)) 1; picture 7-look$n; click $((X + 645)) $((Y + 68)) 1; done
+page 4; click $((X + 584)) $((Y + 478)) 1; picture 7-medium
+wide=$(xdotool getwindowgeometry --shell "$window" | tr '\n' ' ')
+echo "medium: $wide"; check "the window grows" $([[ "$wide" == *"WIDTH=936 HEIGHT=708"* ]] && echo 1 || echo 0)
+eval "$(xdotool getwindowgeometry --shell "$window")"
+click $((X + 484 * 6 / 5)) $((Y + 478 * 6 / 5)) 1
+eval "$(xdotool getwindowgeometry --shell "$window")"
+check "the window shrinks" $([ "$WIDTH" = 780 ] && [ "$HEIGHT" = 590 ] && echo 1 || echo 0)
 before=$(xprop -id "$window" _NET_FRAME_EXTENTS WM_STATE | tr '\n' ' ')
 xdotool key --window "$window" Escape; sleep 0.5
 # Moved by its own title bar.
