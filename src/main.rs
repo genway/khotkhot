@@ -1958,8 +1958,9 @@ mod tests {
                 assert!(other.is_none(), "{:?} {:?}", item.id, other.map(|other| other.id));
             }
         }
-        // Every switch is on one page only.
-        assert_eq!((switches.len(), switches.iter().collect::<HashSet<_>>().len()), (CHOICES.len(), CHOICES.len()));
+        // Every switch is on one page only. The one for the error sound is only on Windows.
+        let all = CHOICES.len() - cfg!(unix) as usize;
+        assert_eq!((switches.len(), switches.iter().collect::<HashSet<_>>().len()), (all, all));
     }
 
     #[test]

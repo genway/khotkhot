@@ -72,9 +72,10 @@ for n in 0 1 4 5 6 7 8; do page $n; picture 6-page$n; done
 look() { page 4; click $((X + 292 + 186 * $1)) $((Y + 220)); click $((X + 269 + 139 * $2)) $((Y + 383)); }
 for n in 0 1 2; do look $n $n; click $((X + 50)) $((Y + 68)); picture 6-look$n; click $((X + 645)) $((Y + 68)); done
 page 4; click $((X + 584)) $((Y + 478)); picture 6-medium
-read -r _ X Y W H <<< "$(/tmp/windows $id | awk '$4==936' | head -1)"
-check "the window grows" $([ "${W:-0}" = 936 ] && [ "${H:-0}" = 708 ] && echo 1 || echo 0)
-click $((X + 484 * 6 / 5)) $((Y + 478 * 6 / 5))
+read -r _ X Y W H <<< "$(/tmp/windows $id | awk '$1==0 && $4>800' | head -1)"
+# Medium is 936 wide, but no larger than the screen.
+echo "medium: ${W:-0}x${H:-0}"; check "the window grows" $([ "${W:-0}" -gt 800 ] && [ "${W:-0}" -le 936 ] && echo 1 || echo 0)
+click $((X + 484 * W / 780)) $((Y + 478 * W / 780))
 read -r _ X Y W H <<< "$(/tmp/windows $id | awk '$4==780' | head -1)"
 check "the window shrinks" $([ "${W:-0}" = 780 ] && [ "${H:-0}" = 590 ] && echo 1 || echo 0)
 # The menu, from its icon.
