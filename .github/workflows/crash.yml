@@ -26,6 +26,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal
       - run: |
+          set +e
           file=$(cargo test --no-run --message-format=json 2>/dev/null | python3 -c '
           import json, sys
           for line in sys.stdin:
@@ -35,8 +36,8 @@ jobs:
           echo "$file"
           for n in $(seq 40); do
             "$file" --nocapture > "run-$n.txt" 2>&1; code=$?
-            [ $code = 0 ] || { echo "run $n ended with $code"; tail -25 "run-$n.txt"; bad=1; }
-            [ $SECONDS -gt 900 ] && break
+            [ $code = 0 ] || { echo "run $n ended with $code"; grep -v " ok$" "run-$n.txt" | tail -25; bad=$((bad + 1)); }
+            { [ $SECONDS -gt 720 ] || [ "${bad:-0}" -ge 3 ]; } && break
           done
           echo "$n runs"
           sleep 8
