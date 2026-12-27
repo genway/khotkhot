@@ -1,6 +1,6 @@
 [package]
 name = "khotkhot"
-version = "1.1.0"
+version = "1.2.0"
 description = "Mechanical keyboard sounds for every Windows program"
 license = "MIT"
 repository = "https://github.com/genway/khotkhot"
