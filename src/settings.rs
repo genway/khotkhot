@@ -48,12 +48,12 @@ const fn choice(flag: Flag, key: &'static str, default: bool, title: &'static st
 /// In the order of `Flag`. `SWITCHES` says where the settings show them.
 #[rustfmt::skip]
 pub const CHOICES: [Choice; 16] = [
-    choice(Flag::Stereo, "Stereo", true, "Stereo", "Wide sound that fills both speakers"),
-    choice(Flag::Room, "Room", true, "Room sound", "The soft echo of a real desk and room"),
+    choice(Flag::Stereo, "Stereo", false, "Stereo", "Wide sound that fills both speakers"),
+    choice(Flag::Room, "Room", false, "Room sound", "The soft echo of a real desk and room"),
     choice(Flag::Follow, "Follow", true, "Follow key position", "Left keys play left, right keys play right"),
     choice(Flag::Vary, "Vary", false, "Vary every press", "Each press sounds a little different"),
     choice(Flag::Release, "Release", true, "Key release sounds", "The second click when a key comes back up"),
-    choice(Flag::Even, "Even", true, "Even loudness", "Makes all keyboards about equally loud"),
+    choice(Flag::Even, "Even", false, "Even loudness", "Makes all keyboards about equally loud"),
     choice(Flag::Startup, "", false, if cfg!(windows) { "Start with Windows" } else { "Start at sign-in" }, if MAC { "Opens quietly in the menu bar" } else { "Opens quietly in the tray" }),
     choice(Flag::Minimize, "MinimizeToTray", true, if MAC { "Minimize to the menu bar" } else { "Minimize to the tray" }, if MAC { "Leaves the Dock free" } else { "Leaves the taskbar free" }),
     choice(Flag::Close, "CloseToTray", true, "Keep running when closed", if MAC { "Quit from the icon in the menu bar instead" } else { "Quit from the tray icon instead" }),
@@ -103,6 +103,14 @@ pub const SMALLEST: u32 = 80;
 
 impl Settings {
     pub fn load() -> Settings {
+        // These were on before version 1.2.0, which saved no look. Whoever used one of those keeps the sound they know.
+        if read_number(HOME, "Volume").is_some() && read_number(HOME, "Look").is_none() {
+            for flag in [Flag::Stereo, Flag::Room, Flag::Even].map(|flag| CHOICES[flag as usize].key) {
+                if read_number(HOME, flag).is_none() {
+                    write_number(HOME, flag, 1);
+                }
+            }
+        }
         let flags = std::array::from_fn(|i| match CHOICES[i].flag {
             Flag::Startup => store::starts(),
             _ => read_number(HOME, CHOICES[i].key).map_or(CHOICES[i].default, |value| value != 0),
@@ -114,15 +122,15 @@ impl Settings {
         Settings {
             flags,
             voice: read_text(HOME, "Voice").unwrap_or(crate::pack::FIRST.into()),
-            volume: read_number(HOME, "Volume").unwrap_or(55).min(200),
+            volume: read_number(HOME, "Volume").unwrap_or(50).min(200),
             paused: read_number(HOME, "Paused").unwrap_or(0) != 0,
             theme: read_number(HOME, "Theme").unwrap_or(0).min(THEMES.len() as u32),
-            keyboard: read_number(HOME, "Keyboard").unwrap_or(3).min(KEYBOARDS.len() as u32 - 1),
-            look: read_number(HOME, "Look").unwrap_or(2).min(LOOKS.len() as u32 - 1),
+            keyboard: read_number(HOME, "Keyboard").unwrap_or(1).min(KEYBOARDS.len() as u32 - 1),
+            look: read_number(HOME, "Look").unwrap_or(1).min(LOOKS.len() as u32 - 1),
             size: read_number(HOME, "Size").unwrap_or(120).clamp(SMALLEST, 300),
             backdrop: read_number(HOME, "Backdrop").unwrap_or(0).min(3),
-            tint: read_number(HOME, "Tint").unwrap_or(70).clamp(LEAST_TINT, 100),
-            corners: read_number(HOME, "Corners").unwrap_or(0).min(corners::LARGEST),
+            tint: read_number(HOME, "Tint").unwrap_or(LEAST_TINT).clamp(LEAST_TINT, 100),
+            corners: read_number(HOME, "Corners").unwrap_or(10).min(corners::LARGEST),
             quiet: list("QuietApps"),
             favorites: list("Favorites"),
             dials: Dials::load(|name| read_number(HOME, name)),

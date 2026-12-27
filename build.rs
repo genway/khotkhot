@@ -88,7 +88,7 @@ fn list_sounds() {
     }
     let line = |(file, name, kind): &(std::path::PathBuf, String, String)| {
         let (id, size) = (file.file_stem().unwrap().to_str().unwrap(), fs::metadata(file).unwrap().len());
-        let bytes = if web && id != "cherry-mx-black-abs" { "None".into() } else { format!("Some(include_bytes!({file:?}))") };
+        let bytes = if web && id != "rainy-75" { "None".into() } else { format!("Some(include_bytes!({file:?}))") };
         format!("({id:?}, {name:?}, {kind:?}, {size}, {bytes}),\n")
     };
     let list: String = list.iter().map(line).collect();

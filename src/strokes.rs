@@ -997,6 +997,7 @@ mod tests {
         assert_eq!(count(&dials, &typed("a b c d e f g h")), 5);
         // In one place, a full row makes way for the next, and so does everything else.
         dials = Dials::load(|_| None);
+        dials.set(Dial::Arrange, 0);
         assert_eq!(shown(&dials, &typed("a b c d e f g h")), [last("g h")]);
         assert_eq!(shown(&dials, &typed("a b enter")), [last("enter")]);
     }
@@ -1004,6 +1005,7 @@ mod tests {
     #[test]
     fn keys_stay_in_their_place_while_others_come() {
         let mut dials = Dials::load(|_| None);
+        dials.set(Dial::Arrange, 0);
         for x in [0, 500, 1000] {
             dials.set(Dial::X, x);
             for script in [&["a", "b", "c", "d", "e"][..], &["ctrlLeft", "k"], &["enter", "enter"]] {
@@ -1037,6 +1039,7 @@ mod tests {
     fn a_short_tap_can_be_seen_and_plus_signs_have_room() {
         let (mut dials, start, k) = (Dials::load(|_| None), Instant::now(), keys::scan("k"));
         let at = |ms| start + Duration::from_millis(ms);
+        dials.set(Dial::Stay, 20);
         // Down for 10 ms only, once and again.
         let mut strokes = Strokes::new().unwrap();
         for begin in [0, 800] {

@@ -2034,6 +2034,8 @@ mod tests {
         let mut app = app();
         app.settings.dials.reset(false);
         app.settings.dials.set(Dial::Shown, 0);
+        // Long enough for a busy computer.
+        app.settings.dials.set(Dial::Stay, 100);
         (app.view, app.tab, app.part) = (View::Settings, ui::STROKES, 2);
         let k = keys::scan("k");
         app.typed(k, true, 0);
