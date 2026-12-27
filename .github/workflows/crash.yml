@@ -1,0 +1,53 @@
+name: Crash
+
+on:
+  push:
+    branches: [ports]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    if: ${{ contains(github.event.head_commit.message, '(only crash)') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          file=$(cargo test --no-run --message-format=json 2>/dev/null | python3 -c '
+          import json, sys
+          for line in sys.stdin:
+              try: made = json.loads(line)
+              except ValueError: continue
+              if made.get("executable") and made["target"]["name"] == "khotkhot": print(made["executable"])' | tail -1)
+          echo "$file"
+          for n in $(seq 40); do
+            "$file" --nocapture > "run-$n.txt" 2>&1; code=$?
+            [ $code = 0 ] || { echo "run $n ended with $code"; tail -25 "run-$n.txt"; bad=1; }
+            [ $SECONDS -gt 900 ] && break
+          done
+          echo "$n runs"
+          sleep 8
+          for report in ~/Library/Logs/DiagnosticReports/khotkhot*.ips; do
+            python3 - "$report" <<'P'
+          import json, sys
+          lines = open(sys.argv[1]).read().split("\n", 1); r = json.loads(lines[1])
+          print("=====", sys.argv[1]); print(r.get("exception"), r.get("termination"), r.get("asi"))
+          for i, t in enumerate(r["threads"]):
+              print("--- thread", i, t.get("name", ""), "FAULTING" if t.get("triggered") else "")
+              for f in t["frames"][:22 if t.get("triggered") else 9]: print("   ", r["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"), f.get("sourceFile", ""), f.get("sourceLine", ""))
+          P
+          done
+        shell: bash
