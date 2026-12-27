@@ -13,11 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.machine }}
+        code: [60f4785, ports]
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.code }}
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -34,21 +36,9 @@ jobs:
               except ValueError: continue
               if made.get("executable") and made["target"]["name"] == "khotkhot": print(made["executable"])' | tail -1)
           echo "$file"
-          for n in $(seq 40); do
-            "$file" --nocapture > "run-$n.txt" 2>&1; code=$?
+          for n in $(seq 400); do
+            "$file" --nocapture strokes > "run-$n.txt" 2>&1; code=$?
             [ $code = 0 ] || { echo "run $n ended with $code"; grep -v " ok$" "run-$n.txt" | tail -25; bad=$((bad + 1)); }
-            { [ $SECONDS -gt 720 ] || [ "${bad:-0}" -ge 3 ]; } && break
+            { [ $SECONDS -gt 540 ] || [ "${bad:-0}" -ge 3 ]; } && break
           done
-          echo "$n runs"
-          sleep 8
-          for report in ~/Library/Logs/DiagnosticReports/khotkhot*.ips; do
-            python3 - "$report" <<'P'
-          import json, sys
-          lines = open(sys.argv[1]).read().split("\n", 1); r = json.loads(lines[1])
-          print("=====", sys.argv[1]); print(r.get("exception"), r.get("termination"), r.get("asi"))
-          for i, t in enumerate(r["threads"]):
-              print("--- thread", i, t.get("name", ""), "FAULTING" if t.get("triggered") else "")
-              for f in t["frames"][:22 if t.get("triggered") else 9]: print("   ", r["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"), f.get("sourceFile", ""), f.get("sourceLine", ""))
-          P
-          done
-        shell: bash
+          echo "$n runs, ${bad:-0} bad"

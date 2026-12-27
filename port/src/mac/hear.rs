@@ -7,7 +7,7 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use std::ffi::{c_uchar, c_void};
 use std::ptr::null_mut;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering::Relaxed};
 use std::thread;
 use std::time::Duration;
@@ -272,6 +272,9 @@ pub fn modifiers() -> Option<[bool; 4]> {
 /// What a key writes in the layout that is in use. Only for the first thread.
 pub fn typed(scan: u16, shift: bool) -> Option<String> {
     let code = code(scan)?;
+    // The app asks from one thread, but tests from many, and a Mac ends a program that asks twice at the same time.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|broken| broken.into_inner());
     unsafe {
         let source = TISCopyCurrentKeyboardLayoutInputSource();
         if source.is_null() {
